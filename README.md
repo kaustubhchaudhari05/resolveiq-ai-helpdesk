@@ -8,6 +8,7 @@ AI-powered, multi-tenant IT helpdesk and incident-resolution platform.
 
 - Docker Desktop (with Docker Compose)
 - Python 3.11+
+- Node.js 22+ (developed with 24)
 - Commands below are for Git Bash on Windows (on macOS/Linux use
   `.venv/bin/` instead of `.venv/Scripts/`).
 
@@ -104,3 +105,31 @@ Use `127.0.0.1` rather than `localhost` in connection URLs: on Windows,
 API conventions: all endpoints under `/api/v1`; every response carries an
 `X-Request-Id` header; errors use
 `{"error": {"code", "message", "details"?}, "requestId"}`.
+
+## Frontend
+
+React + TypeScript (Vite) app in `frontend/`.
+
+```bash
+cd frontend
+npm install
+
+# Dev server: http://localhost:5173 (needs the backend on port 8001)
+npm run dev
+
+# Checks
+npm run typecheck
+npm run lint
+npm test
+npm run build      # production build into dist/
+```
+
+In development, Vite forwards `/api` to the backend at `http://127.0.0.1:8001`,
+so the browser uses a single origin and CORS is not involved. Point it elsewhere
+with `API_PROXY_TARGET=http://127.0.0.1:9000 npm run dev`. Port 5173 is strict:
+if it is taken, Vite stops instead of picking another port.
+
+API calls go through `src/lib/api/client.ts`, which turns every failure into an
+`ApiError` (`status`, `code`, `message`, `requestId`). Components call services
+in `src/services/`, never `fetch` directly. Tests mock the service layer and
+never call the backend.
