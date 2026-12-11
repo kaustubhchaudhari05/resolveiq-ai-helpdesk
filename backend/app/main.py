@@ -4,6 +4,8 @@ Run with: uvicorn app.main:create_server_app --factory --reload --port 8001
 """
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,17 +14,38 @@ from app.api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.api.routes import health
 from app.core.config import Settings, load_settings
 from app.core.errors import register_error_handlers
+from app.core.health import Dependency
 from app.core.logging import configure_logging
+from app.infrastructure.database import Database
+from app.infrastructure.redis import RedisClient
 
 API_PREFIX = "/api/v1"
 
 logger = logging.getLogger("app")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    database: Dependency | None = None,
+    redis: Dependency | None = None,
+) -> FastAPI:
+    """Build the app. `database` and `redis` default to real clients created from
+    settings; tests pass fakes. Resources are opened at startup and closed at shutdown."""
     settings = settings or load_settings()
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.database = database or Database(settings.database_url.get_secret_value())
+        app.state.redis = redis or RedisClient(settings.redis_url.get_secret_value())
+        try:
+            yield
+        finally:
+            await app.state.database.close()
+            await app.state.redis.close()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="ResolveIQ API",
         version="0.1.0",
         openapi_url=f"{API_PREFIX}/openapi.json" if settings.docs_enabled else None,

@@ -5,8 +5,7 @@ import pytest
 
 from app.core.config import ConfigError, Environment, LogLevel
 from app.core.logging import JsonFormatter
-from app.main import create_app
-from tests.conftest import make_settings
+from tests.conftest import UNUSED_DATABASE_URL, make_app, make_settings
 
 
 def test_defaults() -> None:
@@ -22,6 +21,8 @@ def test_reads_environment_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("LOG_LEVEL", "debug")
     monkeypatch.setenv("CORS_ORIGINS", " http://a.example , https://b.example ,")
+    monkeypatch.setenv("DATABASE_URL", UNUSED_DATABASE_URL)
+    monkeypatch.setenv("REDIS_URL", "redis://cache.example:6379/2")
 
     from app.core.config import load_settings
 
@@ -30,6 +31,8 @@ def test_reads_environment_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.app_env is Environment.PRODUCTION
     assert settings.log_level is LogLevel.DEBUG
     assert settings.cors_origins == ["http://a.example", "https://b.example"]
+    assert settings.database_url.get_secret_value() == UNUSED_DATABASE_URL
+    assert settings.redis_url.get_secret_value() == "redis://cache.example:6379/2"
 
 
 def test_reports_every_problem_at_once() -> None:
@@ -40,6 +43,34 @@ def test_reports_every_problem_at_once() -> None:
     assert "APP_ENV" in message
     assert "LOG_LEVEL" in message
     assert "CORS_ORIGINS" in message
+
+
+def test_database_url_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    from app.core.config import load_settings
+
+    with pytest.raises(ConfigError, match="DATABASE_URL"):
+        load_settings(_env_file=None)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("database_url", "postgresql://user:pw@localhost/db"),
+        ("database_url", "sqlite:///x.db"),
+        ("redis_url", "http://localhost:6379"),
+    ],
+)
+def test_rejects_wrong_url_scheme(field: str, value: str) -> None:
+    with pytest.raises(ConfigError, match=field.upper()) as exc_info:
+        make_settings(**{field: value})
+    assert "pw@" not in str(exc_info.value)
+
+
+def test_connection_urls_are_hidden_in_repr() -> None:
+    settings = make_settings(database_url="postgresql+asyncpg://u:topsecret@h/db")
+    assert "topsecret" not in repr(settings)
+    assert "topsecret" not in str(settings.model_dump())
 
 
 def test_rejects_origin_without_scheme() -> None:
@@ -56,7 +87,7 @@ def test_settings_are_immutable() -> None:
 def test_docs_disabled_in_production() -> None:
     from fastapi.testclient import TestClient
 
-    app = create_app(make_settings(app_env="production"))
+    app = make_app(app_env="production")
     with TestClient(app) as client:
         assert client.get("/api/v1/openapi.json").status_code == 404
         assert client.get("/api/v1/docs").status_code == 404

@@ -4,7 +4,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.conftest import make_settings
+from tests.conftest import make_app
 
 
 def request_logs(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
@@ -61,9 +61,7 @@ def test_unexpected_error_is_logged_with_request_id(
 
 
 def test_cors_preflight_allows_configured_origin_only() -> None:
-    from app.main import create_app
-
-    app = create_app(make_settings(cors_origins="http://localhost:5173"))
+    app = make_app(cors_origins="http://localhost:5173")
     with TestClient(app) as client:
         allowed = client.options(
             "/api/v1/health",
