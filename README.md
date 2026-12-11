@@ -2,59 +2,105 @@
 
 AI-powered, multi-tenant IT helpdesk and incident-resolution platform.
 
-> Early development. This README grows with each step.
+> Early development: Phase 1 (project setup). Sign-in, tickets, and AI features
+> come in later phases.
 
 ## Prerequisites
 
-- Docker Desktop (with Docker Compose)
+- Docker Desktop (with Docker Compose), running
 - Python 3.11+
 - Node.js 22+ (developed with 24)
-- Commands below are for Git Bash on Windows (on macOS/Linux use
-  `.venv/bin/` instead of `.venv/Scripts/`).
+- Commands are for Git Bash on Windows. On macOS/Linux use `.venv/bin/`
+  instead of `.venv/Scripts/`.
+
+## Quick start
+
+From the repository root, in Git Bash:
+
+```bash
+# 1. Local services (PostgreSQL + pgvector, Redis, Keycloak)
+cp .env.example .env               # set POSTGRES_PASSWORD and KEYCLOAK_ADMIN_PASSWORD
+docker compose up -d
+docker compose ps                  # wait until all three are "healthy"
+
+# 2. Backend (http://localhost:8001)
+cd backend
+python -m venv .venv
+source .venv/Scripts/activate
+python -m pip install -e ".[dev]"
+cp .env.example .env               # set DATABASE_URL: your POSTGRES_PASSWORD, port 5434
+alembic upgrade head
+uvicorn app.main:create_server_app --factory --reload --port 8001
+```
+
+In a second terminal:
+
+```bash
+# 3. Frontend (http://localhost:5173)
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. The header badge should say **API online**.
+API docs: http://localhost:8001/api/v1/docs.
+
+## Configuration files
+
+Each `.env.example` holds placeholders only. Copy it to `.env` next to it; `.env`
+files are git-ignored and must never be committed.
+
+| File | Used by | Contents |
+|---|---|---|
+| `.env` (root) | Docker Compose | Postgres user/password/database, Keycloak admin, host ports |
+| `backend/.env` | FastAPI, Alembic | `DATABASE_URL`, `REDIS_URL`, CORS, log level |
+| `frontend/.env` | Vite dev server (optional) | `API_PROXY_TARGET` |
+
+Environment variables set in the shell override values from `.env` files.
 
 ## Local services
 
 PostgreSQL (with pgvector), Redis, and Keycloak run in Docker for local
 development only.
 
-```bash
-cp .env.example .env          # then set your own passwords in .env
-docker compose up -d
-docker compose ps             # all three should become "healthy"
-```
-
 | Service | Host port | Notes |
 |---|---|---|
-| PostgreSQL 18 + pgvector | 5434 | database and user from `.env` |
+| PostgreSQL 18 + pgvector | 5434 | database and user from root `.env` |
 | Redis 8 | 6380 | |
 | Keycloak 26 | 8180 | admin console: http://localhost:8180/admin/ |
 
-Ports are set in `.env`. Stop with `docker compose down` (data is kept in
-volumes; `docker compose down -v` deletes it).
+Ports are set in the root `.env` and are bound to `127.0.0.1` only. Stop with
+`docker compose down` (data is kept in volumes; `docker compose down -v` deletes
+it).
 
 ## Backend
 
-FastAPI app in `backend/`.
+FastAPI app in `backend/`. With the venv active (`source .venv/Scripts/activate`):
 
 ```bash
-cd backend
-python -m venv .venv
-source .venv/Scripts/activate   # the commands below assume the venv is active
-python -m pip install -e ".[dev]"
-cp .env.example .env            # then set DATABASE_URL with your Postgres password
-
-# Apply database migrations
-alembic upgrade head
-
-# Run (http://localhost:8001/api/v1/health, docs at /api/v1/docs)
-uvicorn app.main:create_server_app --factory --reload --port 8001
-
-# Checks
-pytest
-ruff check .
-ruff format --check .
-mypy app tests alembic
+uvicorn app.main:create_server_app --factory --reload --port 8001   # run
+pytest                       # all tests
+pytest -m "not integration"  # unit tests only
+ruff check .                 # lint
+ruff format --check .        # formatting
+mypy app tests alembic       # type check
 ```
+
+### Configuration
+
+Environment variables or `backend/.env`:
+
+| Variable | Default | Description |
+|---|---|---|
+| `APP_ENV` | `development` | `development`, `test`, or `production` (production disables API docs) |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `CORS_ORIGINS` | `http://localhost:5173` | comma-separated allowed origins; `*` is rejected |
+| `DATABASE_URL` | (required) | `postgresql+asyncpg://user:password@127.0.0.1:5434/resolveiq` |
+| `REDIS_URL` | `redis://127.0.0.1:6380/0` | |
+| `HEALTH_CHECK_TIMEOUT_SECONDS` | `2` | per-dependency timeout for `/api/v1/health` |
+
+Invalid configuration stops startup with a list of every problem. A test keeps
+`backend/.env.example` in step with these settings.
 
 ### Tests
 
@@ -67,8 +113,7 @@ those are unreachable. Create the test database once (from the repository root):
 docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' < scripts/create-test-db.sql
 ```
 
-Run only unit tests with `pytest -m "not integration"`. Override the targets with
-`TEST_DATABASE_URL` / `TEST_REDIS_URL`.
+Override the targets with `TEST_DATABASE_URL` / `TEST_REDIS_URL`.
 
 ### Migrations
 
@@ -82,54 +127,70 @@ alembic upgrade head
 
 Never edit a migration that has been applied; add a new one.
 
-Configuration (environment variables or `backend/.env`):
+### API conventions
 
-| Variable | Default | Description |
-|---|---|---|
-| `APP_ENV` | `development` | `development`, `test`, or `production` (production disables API docs) |
-| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
-| `CORS_ORIGINS` | `http://localhost:5173` | comma-separated allowed origins; `*` is rejected |
-| `DATABASE_URL` | (required) | `postgresql+asyncpg://user:password@127.0.0.1:5434/resolveiq` |
-| `REDIS_URL` | `redis://127.0.0.1:6380/0` | |
-| `HEALTH_CHECK_TIMEOUT_SECONDS` | `2` | per-dependency timeout for `/api/v1/health` |
-
-Invalid configuration stops startup with a list of every problem.
-
-Use `127.0.0.1` rather than `localhost` in connection URLs: on Windows,
-`localhost` tries IPv6 first and the Docker ports listen on IPv4 only.
-
-`GET /api/v1/health` returns `200 {"status": "ok", "checks": {"database": "ok",
-"redis": "ok"}}`, or `503` with `"status": "error"` and the failing check marked
-`"unavailable"`.
-
-API conventions: all endpoints under `/api/v1`; every response carries an
-`X-Request-Id` header; errors use
-`{"error": {"code", "message", "details"?}, "requestId"}`.
+- All endpoints under `/api/v1`.
+- Every response carries an `X-Request-Id` header (generated by the server).
+- Errors use `{"error": {"code", "message", "details"?}, "requestId"}`.
+- `GET /api/v1/health` returns `200 {"status": "ok", "checks": {"database": "ok",
+  "redis": "ok"}}`, or `503` with `"status": "error"` and the failing check
+  marked `"unavailable"`.
 
 ## Frontend
 
-React + TypeScript (Vite) app in `frontend/`.
+React + TypeScript (Vite) app in `frontend/`:
 
 ```bash
-cd frontend
-npm install
-
-# Dev server: http://localhost:5173 (needs the backend on port 8001)
-npm run dev
-
-# Checks
+npm run dev         # dev server on http://localhost:5173
 npm run typecheck
 npm run lint
 npm test
-npm run build      # production build into dist/
+npm run build       # production build into dist/
 ```
 
 In development, Vite forwards `/api` to the backend at `http://127.0.0.1:8001`,
-so the browser uses a single origin and CORS is not involved. Point it elsewhere
-with `API_PROXY_TARGET=http://127.0.0.1:9000 npm run dev`. Port 5173 is strict:
-if it is taken, Vite stops instead of picking another port.
+so the browser uses a single origin and CORS is not involved. Change the target
+with `API_PROXY_TARGET` in `frontend/.env` or the shell. Port 5173 is strict: if
+it is taken, Vite stops instead of picking another port.
 
 API calls go through `src/lib/api/client.ts`, which turns every failure into an
 `ApiError` (`status`, `code`, `message`, `requestId`). Components call services
 in `src/services/`, never `fetch` directly. Tests mock the service layer and
 never call the backend.
+
+## Project layout
+
+```text
+docker-compose.yml   local PostgreSQL + pgvector, Redis, Keycloak
+scripts/             helper SQL (test database)
+backend/
+  app/
+    api/             routes and request middleware
+    core/            config, logging, errors, health checks
+    infrastructure/  database and Redis adapters
+  alembic/           migrations
+  tests/             unit tests; tests/integration needs Docker services
+frontend/
+  src/
+    app/             root component
+    components/      shared UI components
+    hooks/           React hooks
+    lib/api/         HTTP client
+    services/        API calls per resource
+    types/           API types
+```
+
+## Troubleshooting
+
+- **A port is already in use** (`docker compose up` or Vite fails): another
+  project may hold it. Change the port in the root `.env` (and the matching URL in
+  `backend/.env`), or stop the other service. Check with
+  `docker ps` and `netstat -ano | grep LISTENING`.
+- **Health check slow or "unavailable" although containers are healthy**: use
+  `127.0.0.1`, not `localhost`, in `DATABASE_URL` / `REDIS_URL`. On Windows
+  `localhost` tries IPv6 first and the Docker ports listen on IPv4 only, which
+  adds about 2 seconds per connection.
+- **Password with special characters in `DATABASE_URL`**: URL-encode them
+  (for example `@` becomes `%40`).
+- **Windows Smart App Control blocks a tool**: prefer packages without native
+  binaries; do not disable Smart App Control.
