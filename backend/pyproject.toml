@@ -12,12 +12,14 @@ dependencies = [
     "asyncpg==0.32.0",
     "alembic==1.20.1",
     "redis==8.2.0",
+    "httpx==0.29.0",
+    "pyjwt[crypto]==2.15.1",
+    "cryptography==50.0.2",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest==9.2.0",
-    "httpx==0.29.0",
     "ruff==0.17.6",
     "mypy==2.4.1",
 ]

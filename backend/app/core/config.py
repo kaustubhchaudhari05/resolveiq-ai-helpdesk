@@ -3,7 +3,7 @@
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     database_url: SecretStr
     redis_url: SecretStr = SecretStr("redis://127.0.0.1:6380/0")
     health_check_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
+    # OpenID Connect (Keycloak). The issuer must equal the tokens' "iss" claim exactly.
+    oidc_issuer: str
+    oidc_audience: str = Field(default="resolveiq-api", min_length=1)
+    # Where to download signing keys; defaults to the issuer's Keycloak certs endpoint.
+    oidc_jwks_url: str | None = None
 
     @field_validator("database_url")
     @classmethod
@@ -56,6 +61,30 @@ class Settings(BaseSettings):
         if not value.get_secret_value().startswith(("redis://", "rediss://")):
             raise ValueError("must start with redis:// or rediss://")
         return value
+
+    @field_validator("oidc_issuer", "oidc_jwks_url", mode="before")
+    @classmethod
+    def _normalise_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.strip().rstrip("/")
+            return value or None
+        return value
+
+    @field_validator("oidc_issuer", "oidc_jwks_url")
+    @classmethod
+    def _check_http_url(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith(("http://", "https://")):
+            raise ValueError("must start with http:// or https://")
+        return value
+
+    @model_validator(mode="after")
+    def _require_https_in_production(self) -> "Settings":
+        if self.app_env is Environment.PRODUCTION:
+            for name in ("oidc_issuer", "oidc_jwks_url"):
+                value = getattr(self, name)
+                if value is not None and not value.startswith("https://"):
+                    raise ValueError(f"{name.upper()} must use https:// in production")
+        return self
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -78,6 +107,10 @@ class Settings(BaseSettings):
             if not origin.startswith(("http://", "https://")):
                 raise ValueError(f"origin must start with http:// or https://: {origin!r}")
         return origins
+
+    @property
+    def jwks_url(self) -> str:
+        return self.oidc_jwks_url or f"{self.oidc_issuer}/protocol/openid-connect/certs"
 
     @property
     def docs_enabled(self) -> bool:

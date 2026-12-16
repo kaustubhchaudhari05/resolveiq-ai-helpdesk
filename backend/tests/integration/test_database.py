@@ -8,6 +8,7 @@ from sqlalchemy import text
 from app.infrastructure.database import Database
 from app.infrastructure.redis import RedisClient
 from app.main import create_app
+from tests.auth_helpers import make_validator
 from tests.conftest import make_settings
 from tests.integration.conftest import alembic_config
 
@@ -96,7 +97,10 @@ async def test_ping_fails_for_unreachable_services() -> None:
 
 
 def test_health_with_real_services(database_url: str, redis_url: str) -> None:
-    app = create_app(make_settings(database_url=database_url, redis_url=redis_url))
+    app = create_app(
+        make_settings(database_url=database_url, redis_url=redis_url),
+        token_validator=make_validator(),
+    )
 
     with TestClient(app) as client:
         response = client.get("/api/v1/health")

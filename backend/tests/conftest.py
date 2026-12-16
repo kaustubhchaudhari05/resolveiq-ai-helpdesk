@@ -6,7 +6,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings, load_settings
+from app.core.security import TokenValidator
 from app.main import create_app
+from tests.auth_helpers import TEST_AUDIENCE, TEST_ISSUER, make_validator
 
 # Never connected to: unit tests use FakeDependency instead.
 UNUSED_DATABASE_URL = "postgresql+asyncpg://unused:unused@127.0.0.1:1/unused"
@@ -18,6 +20,8 @@ def make_settings(**overrides: object) -> Settings:
         "_env_file": None,
         "app_env": "test",
         "database_url": UNUSED_DATABASE_URL,
+        "oidc_issuer": TEST_ISSUER,
+        "oidc_audience": TEST_AUDIENCE,
     }
     values.update(overrides)
     return load_settings(**values)
@@ -47,12 +51,14 @@ def make_app(
     *,
     database: FakeDependency | None = None,
     redis: FakeDependency | None = None,
+    token_validator: TokenValidator | None = None,
     **settings_overrides: object,
 ) -> FastAPI:
     return create_app(
         make_settings(**settings_overrides),
         database=database or FakeDependency(),
         redis=redis or FakeDependency(),
+        token_validator=token_validator or make_validator(),
     )
 
 
@@ -63,7 +69,12 @@ def settings() -> Settings:
 
 @pytest.fixture
 def app(settings: Settings) -> FastAPI:
-    return create_app(settings, database=FakeDependency(), redis=FakeDependency())
+    return create_app(
+        settings,
+        database=FakeDependency(),
+        redis=FakeDependency(),
+        token_validator=make_validator(),
+    )
 
 
 @pytest.fixture

@@ -22,12 +22,14 @@ class AppError(Exception):
         code: str,
         message: str,
         details: dict[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.details = details
+        self.headers = headers
 
 
 class NotFoundError(AppError):
@@ -70,7 +72,9 @@ def error_response(
 
 async def _app_error_handler(request: Request, exc: Exception) -> JSONResponse:
     error = cast(AppError, exc)  # registered for AppError only
-    return error_response(request, error.status_code, error.code, error.message, error.details)
+    return error_response(
+        request, error.status_code, error.code, error.message, error.details, error.headers
+    )
 
 
 async def _http_error_handler(request: Request, exc: Exception) -> JSONResponse:

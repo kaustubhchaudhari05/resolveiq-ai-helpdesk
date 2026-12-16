@@ -53,7 +53,7 @@ files are git-ignored and must never be committed.
 | File | Used by | Contents |
 |---|---|---|
 | `.env` (root) | Docker Compose | Postgres user/password/database, Keycloak admin and dev-user password, host ports |
-| `backend/.env` | FastAPI, Alembic | `DATABASE_URL`, `REDIS_URL`, CORS, log level |
+| `backend/.env` | FastAPI, Alembic | `DATABASE_URL`, `REDIS_URL`, `OIDC_*`, CORS, log level |
 | `frontend/.env` | Vite dev server (optional) | `API_PROXY_TARGET` |
 
 Environment variables set in the shell override values from `.env` files.
@@ -101,6 +101,9 @@ Environment variables or `backend/.env`:
 | `DATABASE_URL` | (required) | `postgresql+asyncpg://user:password@127.0.0.1:5434/resolveiq` |
 | `REDIS_URL` | `redis://127.0.0.1:6380/0` | |
 | `HEALTH_CHECK_TIMEOUT_SECONDS` | `2` | per-dependency timeout for `/api/v1/health` |
+| `OIDC_ISSUER` | (required) | Keycloak realm URL, equal to the tokens' `iss`: `http://localhost:8180/realms/resolveiq` |
+| `OIDC_AUDIENCE` | `resolveiq-api` | required `aud` of access tokens |
+| `OIDC_JWKS_URL` | `<OIDC_ISSUER>/protocol/openid-connect/certs` | where signing keys are downloaded (use `127.0.0.1`) |
 
 Invalid configuration stops startup with a list of every problem. A test keeps
 `backend/.env.example` in step with these settings.

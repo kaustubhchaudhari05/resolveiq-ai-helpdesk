@@ -16,7 +16,9 @@ from app.core.config import Settings, load_settings
 from app.core.errors import register_error_handlers
 from app.core.health import Dependency
 from app.core.logging import configure_logging
+from app.core.security import TokenValidator
 from app.infrastructure.database import Database
+from app.infrastructure.keycloak import JwksClient
 from app.infrastructure.redis import RedisClient
 
 API_PREFIX = "/api/v1"
@@ -29,20 +31,32 @@ def create_app(
     *,
     database: Dependency | None = None,
     redis: Dependency | None = None,
+    token_validator: TokenValidator | None = None,
 ) -> FastAPI:
-    """Build the app. `database` and `redis` default to real clients created from
-    settings; tests pass fakes. Resources are opened at startup and closed at shutdown."""
+    """Build the app. `database`, `redis` and `token_validator` default to real clients
+    created from settings; tests pass fakes. Resources are opened at startup and closed
+    at shutdown."""
     settings = settings or load_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.database = database or Database(settings.database_url.get_secret_value())
         app.state.redis = redis or RedisClient(settings.redis_url.get_secret_value())
+        jwks_client = None
+        if token_validator is None:
+            jwks_client = JwksClient(settings.jwks_url)
+            app.state.token_validator = TokenValidator(
+                jwks_client, issuer=settings.oidc_issuer, audience=settings.oidc_audience
+            )
+        else:
+            app.state.token_validator = token_validator
         try:
             yield
         finally:
             await app.state.database.close()
             await app.state.redis.close()
+            if jwks_client is not None:
+                await jwks_client.aclose()
 
     app = FastAPI(
         lifespan=lifespan,

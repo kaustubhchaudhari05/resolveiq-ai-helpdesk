@@ -1,5 +1,6 @@
 import logging
 import uuid
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,7 +9,7 @@ from tests.conftest import FakeDependency, make_app
 
 
 def get_health(
-    database: FakeDependency, redis: FakeDependency, **settings: object
+    database: FakeDependency, redis: FakeDependency, **settings: Any
 ) -> tuple[int, dict[str, object]]:
     with TestClient(make_app(database=database, redis=redis, **settings)) as client:
         response = client.get("/api/v1/health")

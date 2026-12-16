@@ -23,6 +23,8 @@ def test_reads_environment_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CORS_ORIGINS", " http://a.example , https://b.example ,")
     monkeypatch.setenv("DATABASE_URL", UNUSED_DATABASE_URL)
     monkeypatch.setenv("REDIS_URL", "redis://cache.example:6379/2")
+    monkeypatch.setenv("OIDC_ISSUER", "https://id.example/realms/resolveiq/")
+    monkeypatch.setenv("OIDC_AUDIENCE", "custom-api")
 
     from app.core.config import load_settings
 
@@ -33,6 +35,44 @@ def test_reads_environment_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.cors_origins == ["http://a.example", "https://b.example"]
     assert settings.database_url.get_secret_value() == UNUSED_DATABASE_URL
     assert settings.redis_url.get_secret_value() == "redis://cache.example:6379/2"
+    assert settings.oidc_issuer == "https://id.example/realms/resolveiq"
+    assert settings.oidc_audience == "custom-api"
+
+
+def test_oidc_issuer_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OIDC_ISSUER", raising=False)
+    from app.core.config import load_settings
+
+    with pytest.raises(ConfigError, match="OIDC_ISSUER"):
+        load_settings(_env_file=None, database_url=UNUSED_DATABASE_URL)
+
+
+def test_jwks_url_defaults_to_keycloak_certs_endpoint() -> None:
+    settings = make_settings(
+        oidc_issuer="http://localhost:8180/realms/resolveiq/", oidc_jwks_url=""
+    )
+
+    assert settings.oidc_issuer == "http://localhost:8180/realms/resolveiq"
+    assert settings.jwks_url == (
+        "http://localhost:8180/realms/resolveiq/protocol/openid-connect/certs"
+    )
+
+
+def test_jwks_url_can_be_set_separately() -> None:
+    settings = make_settings(oidc_jwks_url="http://127.0.0.1:8180/realms/r/certs")
+
+    assert settings.jwks_url == "http://127.0.0.1:8180/realms/r/certs"
+
+
+@pytest.mark.parametrize("field", ["oidc_issuer", "oidc_jwks_url"])
+def test_oidc_urls_need_http_scheme(field: str) -> None:
+    with pytest.raises(ConfigError, match=field.upper()):
+        make_settings(**{field: "keycloak.test/realms/resolveiq"})
+
+
+def test_production_requires_https_for_oidc() -> None:
+    with pytest.raises(ConfigError, match="OIDC_ISSUER must use https"):
+        make_settings(app_env="production", oidc_issuer="http://id.example/realms/r")
 
 
 def test_reports_every_problem_at_once() -> None:

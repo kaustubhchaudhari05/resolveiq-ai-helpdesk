@@ -50,6 +50,38 @@ also when the backend connects via `127.0.0.1`).
 - The backend validates every access token: signature (keys from the realm's
   JWKS endpoint), issuer, audience `resolveiq-api`, and expiry.
 
+## Token validation in the backend
+
+Settings (`backend/.env`): `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`.
+The issuer must be exactly `http://localhost:8180/realms/resolveiq`, the value
+Keycloak writes into `iss` (pinned by `KC_HOSTNAME`). The JWKS URL uses
+`127.0.0.1` only to avoid the slow IPv6 fallback of `localhost` on Windows.
+
+An access token is accepted only if:
+
+- the header says `RS256` (checked before any key lookup, so `none` and the
+  HS256-with-public-key trick are refused) and names a known key id (`kid`);
+- the signature verifies with that key from the realm's JWKS;
+- `iss` equals `OIDC_ISSUER`, `aud` contains `OIDC_AUDIENCE`, and `exp`,
+  `iat`, `sub` are present; `exp`/`iat` allow 30 s of clock skew;
+- `typ` is `Bearer` (ID and refresh tokens are refused);
+- it is at most 8 KB.
+
+Signing keys are cached in memory and refreshed every hour, or earlier when a
+token names an unknown key (key rotation). Downloads happen at most every 30 s,
+so invalid tokens cannot flood Keycloak. If a refresh fails, the cached keys
+stay in use.
+
+Responses: no or non-Bearer `Authorization` header → 401 `UNAUTHENTICATED`;
+invalid token → 401 `INVALID_TOKEN` (`WWW-Authenticate: Bearer
+error="invalid_token"`); keys unavailable (Keycloak down, nothing cached) →
+503 `AUTH_UNAVAILABLE`. The rejection reason (`expired`, `wrong_audience`, …)
+is logged with the request id; tokens are never logged.
+
+The validated token gives a `Principal` (subject, username, email, realm
+roles). It proves identity only: organization membership and permissions are
+checked by the application.
+
 ## Roles
 
 - `SUPER_ADMIN` (realm role): platform administrator across organizations.
