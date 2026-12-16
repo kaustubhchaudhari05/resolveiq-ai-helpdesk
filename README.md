@@ -19,7 +19,7 @@ From the repository root, in Git Bash:
 
 ```bash
 # 1. Local services (PostgreSQL + pgvector, Redis, Keycloak)
-cp .env.example .env               # set POSTGRES_PASSWORD and KEYCLOAK_ADMIN_PASSWORD
+cp .env.example .env               # set POSTGRES_PASSWORD, KEYCLOAK_ADMIN_PASSWORD, KEYCLOAK_DEV_USER_PASSWORD
 docker compose up -d
 docker compose ps                  # wait until all three are "healthy"
 
@@ -52,7 +52,7 @@ files are git-ignored and must never be committed.
 
 | File | Used by | Contents |
 |---|---|---|
-| `.env` (root) | Docker Compose | Postgres user/password/database, Keycloak admin, host ports |
+| `.env` (root) | Docker Compose | Postgres user/password/database, Keycloak admin and dev-user password, host ports |
 | `backend/.env` | FastAPI, Alembic | `DATABASE_URL`, `REDIS_URL`, CORS, log level |
 | `frontend/.env` | Vite dev server (optional) | `API_PROXY_TARGET` |
 
@@ -67,7 +67,10 @@ development only.
 |---|---|---|
 | PostgreSQL 18 + pgvector | 5434 | database and user from root `.env` |
 | Redis 8 | 6380 | |
-| Keycloak 26 | 8180 | admin console: http://localhost:8180/admin/ |
+| Keycloak 26 | 8180 | realm `resolveiq` imported on first start; admin console: http://localhost:8180/admin/ |
+
+Keycloak realm, clients, roles, and dev users: see
+[docs/keycloak-setup.md](docs/keycloak-setup.md).
 
 Ports are set in the root `.env` and are bound to `127.0.0.1` only. Stop with
 `docker compose down` (data is kept in volumes; `docker compose down -v` deletes
@@ -162,7 +165,9 @@ never call the backend.
 
 ```text
 docker-compose.yml   local PostgreSQL + pgvector, Redis, Keycloak
-scripts/             helper SQL (test database)
+keycloak/            dev realm definition (imported on first start)
+docs/                setup and design documents
+scripts/             dev helpers (test database, Keycloak login check)
 backend/
   app/
     api/             routes and request middleware

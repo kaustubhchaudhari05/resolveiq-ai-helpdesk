@@ -1,0 +1,138 @@
+{
+  "realm": "resolveiq",
+  "displayName": "ResolveIQ (development)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 10,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "roles": {
+    "realm": [
+      {
+        "name": "SUPER_ADMIN",
+        "description": "Platform administrator across all organizations. Organization roles live in the ResolveIQ database, not in Keycloak."
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "resolveiq-web",
+      "name": "ResolveIQ web app",
+      "description": "Browser single-page app: public client, Authorization Code + PKCE (S256).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "rootUrl": "http://localhost:5173",
+      "baseUrl": "/",
+      "redirectUris": ["http://localhost:5173/*"],
+      "webOrigins": ["http://localhost:5173"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience: resolveiq-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "resolveiq-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "resolveiq-api",
+      "name": "ResolveIQ API",
+      "description": "Audience for access tokens checked by the backend. Issues no tokens itself.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "bearerOnly": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "username": "super.admin",
+      "email": "super.admin@example.test",
+      "firstName": "Sara",
+      "lastName": "Super",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-resolveiq", "SUPER_ADMIN"],
+      "credentials": [
+        { "type": "password", "value": "${KEYCLOAK_DEV_USER_PASSWORD}", "temporary": false }
+      ]
+    },
+    {
+      "username": "alice.admin",
+      "email": "alice.admin@example.test",
+      "firstName": "Alice",
+      "lastName": "Admin",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-resolveiq"],
+      "credentials": [
+        { "type": "password", "value": "${KEYCLOAK_DEV_USER_PASSWORD}", "temporary": false }
+      ]
+    },
+    {
+      "username": "sam.agent",
+      "email": "sam.agent@example.test",
+      "firstName": "Sam",
+      "lastName": "Agent",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-resolveiq"],
+      "credentials": [
+        { "type": "password", "value": "${KEYCLOAK_DEV_USER_PASSWORD}", "temporary": false }
+      ]
+    },
+    {
+      "username": "emma.employee",
+      "email": "emma.employee@example.test",
+      "firstName": "Emma",
+      "lastName": "Employee",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-resolveiq"],
+      "credentials": [
+        { "type": "password", "value": "${KEYCLOAK_DEV_USER_PASSWORD}", "temporary": false }
+      ]
+    },
+    {
+      "username": "oscar.other",
+      "email": "oscar.other@example.test",
+      "firstName": "Oscar",
+      "lastName": "Other",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-resolveiq"],
+      "credentials": [
+        { "type": "password", "value": "${KEYCLOAK_DEV_USER_PASSWORD}", "temporary": false }
+      ]
+    }
+  ]
+}
