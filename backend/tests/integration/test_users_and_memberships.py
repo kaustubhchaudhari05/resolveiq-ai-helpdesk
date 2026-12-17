@@ -10,11 +10,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
+from app.core.errors import ConflictError
 from app.core.permissions import OrgRole
 from app.core.security import Principal
 from app.infrastructure.database import Database
 from app.main import create_app
 from app.modules.organizations.models import Membership, Organization
+from app.modules.organizations.repository import MembershipRepository
+from app.modules.organizations.service import change_member_role
 from app.modules.users.models import User
 from app.modules.users.service import sync_user
 from tests.auth_helpers import make_token, make_validator
@@ -256,3 +259,33 @@ def test_me_reports_super_admin_from_token(migrated_database_url: str) -> None:
         ).json()
 
     assert body["isSuperAdmin"] is True
+
+
+@pytest.mark.anyio
+async def test_two_admins_cannot_both_step_down_at_once(migrated_database_url: str) -> None:
+    org = Organization(name="Acme", slug="acme")
+    alice = User(keycloak_subject=ALICE)
+    oscar = User(keycloak_subject=OSCAR)
+    await add(migrated_database_url, org, alice, oscar)
+    first = Membership(organization_id=org.id, user_id=alice.id, role=OrgRole.ORG_ADMIN)
+    second = Membership(organization_id=org.id, user_id=oscar.id, role=OrgRole.ORG_ADMIN)
+    await add(migrated_database_url, first, second)
+    database = Database(migrated_database_url)
+
+    async def step_down(membership_id: uuid.UUID) -> str:
+        try:
+            async with database.session() as session:
+                await change_member_role(session, org.id, membership_id, OrgRole.EMPLOYEE)
+        except ConflictError as error:
+            return error.code
+        return "ok"
+
+    try:
+        outcomes = await asyncio.gather(step_down(first.id), step_down(second.id))
+        async with database.session() as session:
+            admins = await MembershipRepository(session).count_role(org.id, OrgRole.ORG_ADMIN)
+    finally:
+        await database.close()
+
+    assert sorted(outcomes) == ["LAST_ORG_ADMIN", "ok"]
+    assert admins == 1

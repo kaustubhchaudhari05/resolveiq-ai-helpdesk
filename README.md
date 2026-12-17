@@ -150,6 +150,14 @@ Never edit a migration that has been applied; add a new one.
   [{"organizationId", "organizationName", "organizationSlug", "role"}]}`. The
   user row is created on the first authenticated request; username and email
   follow Keycloak.
+- Tenant-scoped endpoints (`/api/v1/organization...`) need an
+  `X-Organization-Id: <organization uuid>` header. Missing or not a UUID →
+  `400`; not a member of that organization (or it does not exist) → `403`.
+  `SUPER_ADMIN` needs a membership too. See [docs/security.md](docs/security.md).
+- Organization endpoints: `POST /organizations` (SUPER_ADMIN), `GET`/`PATCH
+  /organization`, `GET`/`POST /organization/members`, `PATCH`/`DELETE
+  /organization/members/{membershipId}`; permissions and error codes are in
+  [docs/security.md](docs/security.md).
 
 ## Frontend
 

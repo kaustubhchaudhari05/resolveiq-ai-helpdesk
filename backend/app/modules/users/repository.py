@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +13,13 @@ class UserRepository:
         return await self._session.scalar(
             select(User).where(User.keycloak_subject == keycloak_subject)
         )
+
+    async def find_by_email(self, email: str) -> list[User]:
+        """Users with this email, compared case-insensitively."""
+        result = await self._session.scalars(
+            select(User).where(func.lower(User.email) == email.strip().lower()).limit(2)
+        )
+        return list(result)
 
     async def insert_if_absent(
         self, *, keycloak_subject: str, username: str | None, email: str | None

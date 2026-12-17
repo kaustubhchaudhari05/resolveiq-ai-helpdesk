@@ -23,3 +23,19 @@ def test_me_rejects_an_invalid_token() -> None:
         )
 
     assert_error_shape(response, 401, "INVALID_TOKEN")
+
+
+def test_cors_allows_the_organization_header() -> None:
+    with TestClient(make_app()) as client:
+        response = client.options(
+            "/api/v1/organization",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization, x-organization-id",
+            },
+        )
+
+    assert response.status_code == 200
+    allowed = response.headers["access-control-allow-headers"].lower()
+    assert "x-organization-id" in allowed

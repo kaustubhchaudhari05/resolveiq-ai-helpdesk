@@ -10,8 +10,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.dependencies.tenancy import ORGANIZATION_HEADER
 from app.api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
-from app.api.routes import health, me
+from app.api.routes import health, me, organizations
 from app.core.config import Settings, load_settings
 from app.core.errors import register_error_handlers
 from app.core.health import Dependency
@@ -71,13 +72,14 @@ def create_app(
     register_error_handlers(app)
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(me.router, prefix=API_PREFIX)
+    app.include_router(organizations.router, prefix=API_PREFIX)
 
     # Middleware added last runs first: RequestContextMiddleware is outermost.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", ORGANIZATION_HEADER],
         expose_headers=[REQUEST_ID_HEADER],
     )
     app.add_middleware(RequestContextMiddleware)

@@ -33,8 +33,23 @@ class AppError(Exception):
 
 
 class NotFoundError(AppError):
-    def __init__(self, message: str = "Resource not found.") -> None:
-        super().__init__(404, "NOT_FOUND", message)
+    def __init__(self, message: str = "Resource not found.", code: str = "NOT_FOUND") -> None:
+        super().__init__(404, code, message)
+
+
+class BadRequestError(AppError):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(400, code, message)
+
+
+class ForbiddenError(AppError):
+    def __init__(self, message: str = "You do not have permission to perform this action.") -> None:
+        super().__init__(403, "FORBIDDEN", message)
+
+
+class ConflictError(AppError):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(409, code, message)
 
 
 _HTTP_CODES = {
