@@ -44,6 +44,24 @@ also when the backend connects via `127.0.0.1`).
   sessionStorage). After a page reload it gets new tokens silently through
   Keycloak's SSO session cookie.
 
+How the browser app uses it (`frontend/src/features/auth/`, oidc-client-ts):
+
+1. **Sign in:** a redirect to Keycloak with a PKCE challenge. Back on
+   `http://localhost:5173/?code=…&state=…`, the app exchanges the code (with
+   the verifier) and removes `code`/`state` from the address bar. Only the
+   short-lived PKCE verifier and state use sessionStorage, during the redirect.
+2. **Reload:** a silent `prompt=none` request in a hidden iframe returns to
+   `/silent-callback.html`. With a Keycloak session it yields new tokens;
+   without one Keycloak answers `login_required` and the app shows **Sign in**.
+   This works locally because `localhost:5173` and `localhost:8180` are the
+   same site for cookies. A production deployment should serve the app and
+   Keycloak under the same site too.
+3. **Refresh:** about a minute before the 5-minute access token expires, the
+   refresh token (single use, rotated) gets a new one. If that fails, the
+   tokens are dropped and the user signs in again.
+4. **Sign out:** the tokens are dropped and the user is redirected to
+   Keycloak's logout with `id_token_hint`, then back to the app.
+
 ### `resolveiq-api` (backend)
 
 - Bearer-only: issues no tokens; it exists as the access-token audience.

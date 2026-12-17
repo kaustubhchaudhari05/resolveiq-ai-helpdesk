@@ -7,6 +7,17 @@
 
 export const API_BASE = "/api/v1";
 export const DEFAULT_TIMEOUT_MS = 15_000;
+export const ORGANIZATION_HEADER = "X-Organization-Id";
+
+/** Returns the current access token, or null when signed out. Set by the auth layer. */
+export type AccessTokenProvider = () => string | null;
+
+let accessTokenProvider: AccessTokenProvider | null = null;
+
+/** The auth layer registers how to get the token; the token itself is never stored here. */
+export function setAccessTokenProvider(provider: AccessTokenProvider | null): void {
+  accessTokenProvider = provider;
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -37,6 +48,8 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** Non-2xx statuses whose JSON body is returned as data instead of thrown. */
   acceptStatuses?: readonly number[];
+  /** Sent as X-Organization-Id for tenant-scoped endpoints. */
+  organizationId?: string;
 }
 
 interface BackendErrorBody {
@@ -80,12 +93,21 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, signal, timeoutMs = DEFAULT_TIMEOUT_MS, acceptStatuses = [] } =
-    options;
+  const {
+    method = "GET",
+    body,
+    signal,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    acceptStatuses = [],
+    organizationId,
+  } = options;
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
   const headers: Record<string, string> = { Accept: "application/json" };
+  const accessToken = accessTokenProvider?.() ?? null;
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (organizationId !== undefined) headers[ORGANIZATION_HEADER] = organizationId;
   const init: RequestInit = { method, headers, signal: combinedSignal, credentials: "same-origin" };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";

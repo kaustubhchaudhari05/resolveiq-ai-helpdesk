@@ -150,3 +150,59 @@ body {
   background: var(--color-error-bg);
   color: var(--color-error-text);
 }
+
+.app-header__end {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-left: auto;
+}
+
+.auth-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.auth-controls__error {
+  color: var(--color-error-text);
+}
+
+.org-switcher {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.org-switcher select {
+  font: inherit;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.org-card {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.org-card h2 {
+  margin-top: 0;
+}
+
+.org-card__meta {
+  color: var(--color-muted);
+}
+
+.notice--error {
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
+}

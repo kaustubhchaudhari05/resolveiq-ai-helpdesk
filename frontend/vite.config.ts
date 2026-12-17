@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import react from "@vitejs/plugin-react";
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
@@ -15,6 +17,15 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      rolldownOptions: {
+        // silent-callback.html receives Keycloak's answer to a silent sign-in (iframe).
+        input: {
+          main: resolve(import.meta.dirname, "index.html"),
+          silentCallback: resolve(import.meta.dirname, "silent-callback.html"),
+        },
+      },
+    },
     server: {
       port: 5173,
       strictPort: true,

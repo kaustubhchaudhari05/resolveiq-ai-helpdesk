@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, apiRequest } from "./client.ts";
+import { ApiError, apiRequest, setAccessTokenProvider } from "./client.ts";
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {
@@ -145,5 +145,53 @@ describe("apiRequest", () => {
 
     expect(error).not.toBeInstanceOf(ApiError);
     expect((error as DOMException).name).toBe("AbortError");
+  });
+});
+
+describe("apiRequest auth headers", () => {
+  afterEach(() => {
+    setAccessTokenProvider(null);
+  });
+
+  function headersOf(fetchMock: ReturnType<typeof stubFetch>): Record<string, string> {
+    const init = fetchMock.mock.calls[0]?.[1];
+    return (init?.headers ?? {}) as Record<string, string>;
+  }
+
+  it("sends no Authorization header without a token provider", async () => {
+    const fetchMock = stubFetch(() => Promise.resolve(jsonResponse({})));
+    await apiRequest("/health");
+    expect(headersOf(fetchMock).Authorization).toBeUndefined();
+  });
+
+  it("sends the current access token as a Bearer header", async () => {
+    let token: string | null = "token-1";
+    setAccessTokenProvider(() => token);
+    const fetchMock = stubFetch(() => Promise.resolve(jsonResponse({})));
+
+    await apiRequest("/me");
+    token = null;
+    await apiRequest("/me");
+
+    expect((fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>).Authorization).toBe(
+      "Bearer token-1",
+    );
+    expect(
+      (fetchMock.mock.calls[1]?.[1]?.headers as Record<string, string>).Authorization,
+    ).toBeUndefined();
+  });
+
+  it("sends X-Organization-Id only when an organization is given", async () => {
+    const fetchMock = stubFetch(() => Promise.resolve(jsonResponse({})));
+
+    await apiRequest("/organization", { organizationId: "org-1" });
+    await apiRequest("/me");
+
+    expect((fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>)["X-Organization-Id"]).toBe(
+      "org-1",
+    );
+    expect(
+      (fetchMock.mock.calls[1]?.[1]?.headers as Record<string, string>)["X-Organization-Id"],
+    ).toBeUndefined();
   });
 });

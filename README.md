@@ -181,6 +181,28 @@ API calls go through `src/lib/api/client.ts`, which turns every failure into an
 in `src/services/`, never `fetch` directly. Tests mock the service layer and
 never call the backend.
 
+### Sign-in
+
+The app signs in with Keycloak using Authorization Code + PKCE (oidc-client-ts),
+so Keycloak must be running (`docker compose up -d`) and the app must be served
+on `http://localhost:5173`, the only redirect URI the dev realm accepts.
+
+- Tokens are kept **in memory only**. On page load the app asks Keycloak in a
+  hidden iframe (`silent-callback.html`) whether a session exists, so a reload
+  keeps you signed in without storing tokens. Tokens refresh automatically.
+- The client sends `Authorization: Bearer …` on API calls, and
+  `X-Organization-Id` on tenant-scoped ones.
+- The header dropdown lists your organizations from `GET /api/v1/me`. The
+  chosen organization id (not a secret) is remembered in `localStorage`.
+- `VITE_OIDC_AUTHORITY` and `VITE_OIDC_CLIENT_ID` default to the local realm in
+  development and are required for a production build (see
+  `frontend/.env.example`). Never put a secret in a `VITE_` variable.
+
+Try it: start Keycloak, the backend on 8001 and `npm run dev`, open
+http://localhost:5173, and sign in as a dev user (see
+[docs/keycloak-setup.md](docs/keycloak-setup.md)). A new user has no
+organizations until `super.admin` creates one or an `ORG_ADMIN` adds them.
+
 ## Project layout
 
 ```text
@@ -200,6 +222,7 @@ frontend/
   src/
     app/             root component
     components/      shared UI components
+    features/        auth (OIDC sign-in), organizations (selection)
     hooks/           React hooks
     lib/api/         HTTP client
     services/        API calls per resource
