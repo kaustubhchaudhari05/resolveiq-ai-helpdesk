@@ -141,6 +141,15 @@ Never edit a migration that has been applied; add a new one.
 - `GET /api/v1/health` returns `200 {"status": "ok", "checks": {"database": "ok",
   "redis": "ok"}}`, or `503` with `"status": "error"` and the failing check
   marked `"unavailable"`.
+- JSON fields are camelCase (`organizationId`, `isSuperAdmin`).
+- Authenticated endpoints need `Authorization: Bearer <access token>` from
+  Keycloak; see [docs/keycloak-setup.md](docs/keycloak-setup.md). Missing or
+  invalid token → `401`; Keycloak unreachable → `503 AUTH_UNAVAILABLE`.
+- `GET /api/v1/me` (any signed-in user) returns the caller and their
+  memberships: `{"id", "username", "email", "isSuperAdmin", "memberships":
+  [{"organizationId", "organizationName", "organizationSlug", "role"}]}`. The
+  user row is created on the first authenticated request; username and email
+  follow Keycloak.
 
 ## Frontend
 
@@ -173,9 +182,10 @@ docs/                setup and design documents
 scripts/             dev helpers (test database, Keycloak login check)
 backend/
   app/
-    api/             routes and request middleware
-    core/            config, logging, errors, health checks
-    infrastructure/  database and Redis adapters
+    api/             routes, dependencies (auth, DB session), middleware
+    core/            config, logging, errors, health, security, permissions
+    infrastructure/  database, Redis and Keycloak (JWKS) adapters
+    modules/         domain modules: models, repositories, services
   alembic/           migrations
   tests/             unit tests; tests/integration needs Docker services
 frontend/

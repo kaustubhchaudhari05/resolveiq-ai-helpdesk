@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -13,6 +14,10 @@ from tests.conftest import make_settings
 from tests.integration.conftest import alembic_config
 
 pytestmark = pytest.mark.integration
+
+
+def head_revision() -> str | None:
+    return ScriptDirectory.from_config(alembic_config("unused")).get_current_head()
 
 
 async def scalar(url: str, sql: str) -> object:
@@ -28,7 +33,7 @@ async def scalar(url: str, sql: str) -> object:
 async def test_migrations_enable_pgvector(migrated_database_url: str) -> None:
     url = migrated_database_url
 
-    assert await scalar(url, "SELECT version_num FROM alembic_version") == "0001"
+    assert await scalar(url, "SELECT version_num FROM alembic_version") == head_revision()
     assert await scalar(url, "SELECT extversion FROM pg_extension WHERE extname = 'vector'")
     distance = await scalar(url, "SELECT '[1,2,3]'::vector <-> '[1,2,5]'::vector")
     assert distance == pytest.approx(2.0)
@@ -43,7 +48,7 @@ def test_downgrade_to_base_and_upgrade_again(migrated_database_url: str) -> None
     assert asyncio.run(scalar(url, "SELECT count(*) FROM alembic_version")) == 0
 
     command.upgrade(config, "head")
-    assert asyncio.run(scalar(url, "SELECT version_num FROM alembic_version")) == "0001"
+    assert asyncio.run(scalar(url, "SELECT version_num FROM alembic_version")) == head_revision()
 
 
 @pytest.mark.anyio

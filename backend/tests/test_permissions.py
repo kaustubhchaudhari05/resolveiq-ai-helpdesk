@@ -1,0 +1,25 @@
+import pytest
+
+from app.core.permissions import ROLE_PERMISSIONS, OrgRole, Permission, role_has_permission
+
+# The agreed matrix, spelled out so any change to it is deliberate.
+EXPECTED = {
+    OrgRole.ORG_ADMIN: {
+        Permission.ORGANIZATION_READ,
+        Permission.ORGANIZATION_UPDATE,
+        Permission.MEMBERSHIP_READ,
+        Permission.MEMBERSHIP_MANAGE,
+    },
+    OrgRole.SUPPORT_AGENT: {Permission.ORGANIZATION_READ, Permission.MEMBERSHIP_READ},
+    OrgRole.EMPLOYEE: {Permission.ORGANIZATION_READ},
+}
+
+
+def test_every_role_has_an_entry() -> None:
+    assert set(ROLE_PERMISSIONS) == set(OrgRole)
+
+
+@pytest.mark.parametrize("role", list(OrgRole))
+@pytest.mark.parametrize("permission", list(Permission))
+def test_permission_matrix(role: OrgRole, permission: Permission) -> None:
+    assert role_has_permission(role, permission) == (permission in EXPECTED[role])

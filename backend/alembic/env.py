@@ -14,6 +14,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import load_settings
 from app.infrastructure.database import Base
+from app.modules import models  # noqa: F401  (registers every table on Base.metadata)
 
 config = context.config
 

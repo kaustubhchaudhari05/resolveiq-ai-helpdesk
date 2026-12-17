@@ -1,5 +1,5 @@
-"""Declarative base for all ORM models. Import models here once they exist so that
-Alembic autogenerate sees them through `Base.metadata`."""
+"""Declarative base for all ORM models. `app.modules.models` imports every model so
+that Alembic sees all tables through `Base.metadata`."""
 
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase
