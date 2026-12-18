@@ -127,7 +127,7 @@ Alembic with async SQLAlchemy; migrations live in `backend/alembic/versions`
 with explicit ids:
 
 ```bash
-alembic revision --autogenerate --rev-id 0002 -m "describe change"
+alembic revision --autogenerate --rev-id 0004 -m "describe change"   # next free id
 alembic upgrade head
 ```
 

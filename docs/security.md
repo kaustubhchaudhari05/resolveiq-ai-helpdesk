@@ -50,6 +50,13 @@ organization id from the validated context. Records are never looked up by id
 alone: a membership id from another organization is `404`, as if it did not
 exist.
 
+The database backs this up where it can. Every tenant-owned table has a
+non-null `organization_id`. Child rows repeat it and reference their parent
+through a composite foreign key: `ticket_comments (ticket_id,
+organization_id)` → `tickets (id, organization_id)`. So a comment can never
+belong to a different organization than its ticket, even through a bug in the
+application code.
+
 ## 3. Roles and permissions
 
 An organization role lives on the membership row (one role per user per
