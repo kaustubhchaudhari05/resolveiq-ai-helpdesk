@@ -119,6 +119,14 @@ have `comment:internal`.
 | `GET /tickets/{number}/comments` | Accepts `page` and `pageSize`. Oldest first. |
 | `POST /tickets/{number}/comments` `{body, isInternal?}` | `isInternal` needs `comment:internal` (`403`). A CLOSED ticket returns `409 TICKET_CLOSED`. A public reply by the requester to a WAITING_FOR_EMPLOYEE ticket moves it to IN_PROGRESS, or to OPEN if it is unassigned. |
 
+**In the browser.** The frontend hides controls a role can't use: staff
+fields, internal notes, the assignee filter, and the member list (only staff
+have `membership:read`). It shows only the status buttons listed in
+`availableTransitions`. This is for convenience; the API above enforces every
+rule. Ticket and comment text is rendered as plain React text, never as HTML.
+Ticket pages are keyed by organization, so after a switch no page shows data
+from the previous organization.
+
 ## 6. Ticket status changes
 
 Status rules live in `backend/app/modules/tickets/workflow.py`, which is pure

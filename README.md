@@ -2,8 +2,9 @@
 
 AI-powered, multi-tenant IT helpdesk and incident-resolution platform.
 
-> Early development: Phase 1 (project setup). Sign-in, tickets, and AI features
-> come in later phases.
+> Early development: Phase 3 (tickets). Sign-in, organizations, tickets and the
+> audit log work; AI features, the knowledge base and realtime updates come in
+> later phases.
 
 ## Prerequisites
 
@@ -198,6 +199,26 @@ on `http://localhost:5173`, the only redirect URI the dev realm accepts.
   development and are required for a production build (see
   `frontend/.env.example`). Never put a secret in a `VITE_` variable.
 
+### Tickets
+
+Pages (React Router, real URLs, so reload, back and links work):
+
+| Path | Page |
+|---|---|
+| `/` | Current organization and your role |
+| `/tickets` | Ticket list; filters, sort and page are kept in the URL (`?status=OPEN&page=2`) |
+| `/tickets/new` | Create a ticket |
+| `/tickets/:number` | Ticket detail: status buttons, staff fields, comments, history |
+
+- Status buttons come from the ticket's `availableTransitions`, so the workflow
+  rules live only in the backend.
+- Controls are shown or hidden by role (staff = `ORG_ADMIN`/`SUPPORT_AGENT`)
+  for convenience only; the backend enforces every permission.
+- Switching organization on a ticket page goes back to `/tickets`: ticket
+  numbers belong to one organization.
+- Ticket and comment text is rendered as plain text, never as HTML.
+- After a fresh sign-in you land on `/`; a reload keeps the current page.
+
 Try it: start Keycloak, the backend on 8001 and `npm run dev`, open
 http://localhost:5173, and sign in as a dev user (see
 [docs/keycloak-setup.md](docs/keycloak-setup.md)). A new user has no
@@ -220,11 +241,11 @@ backend/
   tests/             unit tests; tests/integration needs Docker services
 frontend/
   src/
-    app/             root component
+    app/             root component and routes
     components/      shared UI components
-    features/        auth (OIDC sign-in), organizations (selection)
+    features/        auth (OIDC sign-in), organizations (selection), tickets
     hooks/           React hooks
-    lib/api/         HTTP client
+    lib/api/         HTTP client, response checks, paging
     services/        API calls per resource
     types/           API types
 ```

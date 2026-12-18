@@ -206,3 +206,360 @@ body {
   background: var(--color-error-bg);
   color: var(--color-error-text);
 }
+
+/* --- Navigation --------------------------------------------------------- */
+
+.app-nav {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.9375rem;
+}
+
+.app-nav a {
+  color: var(--color-text);
+  text-decoration: none;
+  padding: 0.25rem 0;
+  border-bottom: 2px solid transparent;
+}
+
+.app-nav a:hover {
+  border-bottom-color: var(--color-border);
+}
+
+.app-nav a[aria-current="page"] {
+  border-bottom-color: var(--color-accent);
+  font-weight: 600;
+}
+
+a {
+  color: var(--color-accent);
+}
+
+/* --- Shared building blocks ---------------------------------------------- */
+
+.button--primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-surface);
+}
+
+.button--primary:hover {
+  filter: brightness(1.1);
+}
+
+a.button {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.notice--warn {
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  background: var(--color-warn-bg);
+  color: var(--color-warn-text);
+}
+
+.notice p {
+  margin: 0 0 0.5rem;
+}
+
+.muted {
+  color: var(--color-muted);
+}
+
+/* Ticket and comment text keeps the line breaks the author typed. */
+.prewrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.panel {
+  margin-top: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.panel h3 {
+  margin-top: 0;
+}
+
+.panel summary {
+  cursor: pointer;
+}
+
+.summary-heading {
+  display: inline;
+  font-size: 1.17em;
+}
+
+.page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.empty-state {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--color-muted);
+  border: 1px dashed var(--color-border);
+  border-radius: 8px;
+}
+
+/* --- Badges -------------------------------------------------------------- */
+
+.badge {
+  display: inline-block;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+.badge--status-open {
+  background: var(--color-warn-bg);
+  color: var(--color-warn-text);
+}
+
+.badge--status-in_progress,
+.badge--status-waiting_for_employee {
+  background: color-mix(in srgb, var(--color-accent) 18%, var(--color-surface));
+  color: var(--color-text);
+}
+
+.badge--status-resolved {
+  background: var(--color-ok-bg);
+  color: var(--color-ok-text);
+}
+
+.badge--status-closed {
+  color: var(--color-muted);
+}
+
+.badge--priority-high {
+  background: var(--color-warn-bg);
+  color: var(--color-warn-text);
+}
+
+.badge--priority-critical {
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
+  font-weight: 600;
+}
+
+.badge--internal {
+  margin-left: 0.5rem;
+  background: var(--color-warn-bg);
+  color: var(--color-warn-text);
+}
+
+/* --- Forms --------------------------------------------------------------- */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 48rem;
+}
+
+.form--compact {
+  max-width: none;
+  margin-top: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.form--compact h3 {
+  margin: 0;
+}
+
+.form__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+}
+
+.form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input,
+.field select,
+.field textarea {
+  font: inherit;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.field [aria-invalid="true"] {
+  border-color: var(--color-error-text);
+}
+
+.field__hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.field__error {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-error-text);
+}
+
+.field--inline label {
+  font-weight: normal;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* --- Ticket list --------------------------------------------------------- */
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--color-surface);
+}
+
+.data-table th,
+.data-table td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+.data-table th {
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+/* --- Ticket detail ------------------------------------------------------- */
+
+.ticket-description {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.ticket-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem 1.5rem;
+  margin: 1.5rem 0;
+}
+
+.ticket-meta dt {
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.ticket-meta dd {
+  margin: 0;
+}
+
+.status-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.comment-list,
+.history-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.comment {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.comment--internal {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--color-warn-text);
+}
+
+.comment__meta {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.history-list li {
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.history-list time {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}

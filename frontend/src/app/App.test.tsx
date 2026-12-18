@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SELECTED_ORGANIZATION_KEY } from "../features/organizations/selection.ts";
 import { ApiError } from "../lib/api/client.ts";
 import { getCurrentOrganization, getMe } from "../services/meService.ts";
+import { getTicket, listComments, listTickets } from "../services/ticketService.ts";
 import { FakeAuthClient, session } from "../test/fakeAuthClient.ts";
 import type { Me } from "../types/me.ts";
 import { App } from "./App.tsx";
@@ -15,6 +16,12 @@ vi.mock("../services/healthService.ts", () => ({
 vi.mock("../services/meService.ts", () => ({
   getMe: vi.fn(),
   getCurrentOrganization: vi.fn(),
+}));
+vi.mock("../services/ticketService.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/ticketService.ts")>()),
+  listTickets: vi.fn(),
+  getTicket: vi.fn(),
+  listComments: vi.fn(),
 }));
 
 const ACME = "11111111-1111-1111-1111-111111111111";
@@ -57,7 +64,10 @@ beforeEach(() => {
 
 afterEach(() => {
   window.localStorage.clear();
+  window.history.replaceState(null, "", "/");
 });
+
+const EMPTY_PAGE = { items: [], total: 0, page: 1, pageSize: 20 };
 
 describe("App", () => {
   it("renders the header, skip link, and asks to sign in", async () => {
@@ -166,5 +176,58 @@ describe("App", () => {
       expect(screen.queryByLabelText("Organization")).not.toBeInTheDocument();
     });
     expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(2);
+  });
+
+  it("navigates to the ticket list from the header", async () => {
+    vi.mocked(getMe).mockResolvedValue(me(TWO_ORGS));
+    vi.mocked(listTickets).mockResolvedValue(EMPTY_PAGE);
+    const user = userEvent.setup();
+    render(<App authClient={signedInClient()} />);
+
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    await user.click(within(nav).getByRole("link", { name: "Tickets" }));
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Tickets" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/tickets");
+    expect(listTickets).toHaveBeenCalledWith(ACME, expect.anything(), expect.any(AbortSignal));
+  });
+
+  it("opens a deep link after the session is restored", async () => {
+    window.history.replaceState(null, "", "/tickets/5");
+    vi.mocked(getMe).mockResolvedValue(me(TWO_ORGS));
+    vi.mocked(getTicket).mockRejectedValue(new ApiError(404, "TICKET_NOT_FOUND", "Not found."));
+
+    render(<App authClient={signedInClient()} />);
+
+    expect(await screen.findByRole("heading", { name: "Ticket not found" })).toBeInTheDocument();
+    expect(getTicket).toHaveBeenCalledWith(ACME, 5, expect.any(AbortSignal));
+  });
+
+  it("leaves a ticket page when switching organization", async () => {
+    window.history.replaceState(null, "", "/tickets/5");
+    vi.mocked(getMe).mockResolvedValue(me(TWO_ORGS));
+    vi.mocked(getTicket).mockRejectedValue(new ApiError(404, "TICKET_NOT_FOUND", "Not found."));
+    vi.mocked(listComments).mockResolvedValue(EMPTY_PAGE);
+    vi.mocked(listTickets).mockResolvedValue(EMPTY_PAGE);
+    const user = userEvent.setup();
+    render(<App authClient={signedInClient()} />);
+    await screen.findByRole("heading", { name: "Ticket not found" });
+
+    await user.selectOptions(screen.getByLabelText("Organization"), "Globex");
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "My tickets" }),
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/tickets");
+    expect(listTickets).toHaveBeenCalledWith(GLOBEX, expect.anything(), expect.any(AbortSignal));
+  });
+
+  it("shows a not-found page for unknown paths", async () => {
+    window.history.replaceState(null, "", "/nowhere");
+    vi.mocked(getMe).mockResolvedValue(me(TWO_ORGS));
+
+    render(<App authClient={signedInClient()} />);
+
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
   });
 });

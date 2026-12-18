@@ -1,11 +1,44 @@
+import { BrowserRouter, Link, Route, Routes } from "react-router";
+
 import { AppHeader } from "../components/AppHeader.tsx";
 import { AuthProvider } from "../features/auth/AuthProvider.tsx";
 import { useAuth } from "../features/auth/authContext.ts";
 import type { AuthClient } from "../features/auth/authClient.ts";
 import { CurrentOrganization } from "../features/organizations/CurrentOrganization.tsx";
 import { OrganizationProvider } from "../features/organizations/OrganizationProvider.tsx";
+import { RequireOrganization } from "../features/organizations/RequireOrganization.tsx";
+import { TicketCreatePage } from "../features/tickets/TicketCreatePage.tsx";
+import { TicketDetailPage } from "../features/tickets/TicketDetailPage.tsx";
+import { TicketListPage } from "../features/tickets/TicketListPage.tsx";
 
-function Home() {
+function HomePage() {
+  return (
+    <>
+      <CurrentOrganization />
+      <p className="button-row">
+        <Link className="button" to="/tickets">
+          View tickets
+        </Link>
+        <Link className="button button--primary" to="/tickets/new">
+          New ticket
+        </Link>
+      </p>
+    </>
+  );
+}
+
+function PageNotFound() {
+  return (
+    <section aria-labelledby="page-not-found-title">
+      <h2 id="page-not-found-title">Page not found</h2>
+      <p>
+        <Link to="/">Go to the start page</Link>
+      </p>
+    </section>
+  );
+}
+
+function AppRoutes() {
   const { state, signIn } = useAuth();
 
   switch (state.status) {
@@ -22,23 +55,38 @@ function Home() {
         </>
       );
     case "signedIn":
-      return <CurrentOrganization />;
+      return (
+        <RequireOrganization>
+          {(organizationId) => (
+            // A new key per organization: no page keeps another organization's state.
+            <Routes key={organizationId}>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/tickets" element={<TicketListPage />} />
+              <Route path="/tickets/new" element={<TicketCreatePage />} />
+              <Route path="/tickets/:number" element={<TicketDetailPage />} />
+              <Route path="*" element={<PageNotFound />} />
+            </Routes>
+          )}
+        </RequireOrganization>
+      );
   }
 }
 
 export function App({ authClient }: { authClient: AuthClient }) {
   return (
-    <AuthProvider client={authClient}>
-      <OrganizationProvider>
-        <a className="skip-link" href="#main">
-          Skip to content
-        </a>
-        <AppHeader />
-        <main id="main" className="app-main" tabIndex={-1}>
-          <h1>IT helpdesk</h1>
-          <Home />
-        </main>
-      </OrganizationProvider>
-    </AuthProvider>
+    <BrowserRouter>
+      <AuthProvider client={authClient}>
+        <OrganizationProvider>
+          <a className="skip-link" href="#main">
+            Skip to content
+          </a>
+          <AppHeader />
+          <main id="main" className="app-main" tabIndex={-1}>
+            <h1>IT helpdesk</h1>
+            <AppRoutes />
+          </main>
+        </OrganizationProvider>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }

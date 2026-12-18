@@ -1,17 +1,6 @@
-import { ApiError, apiRequest } from "../lib/api/client.ts";
+import { apiRequest } from "../lib/api/client.ts";
+import { invalidResponse, isNullableString, isOneOf, isRecord } from "../lib/api/validate.ts";
 import { ORG_ROLES, type Me, type Membership, type Organization } from "../types/me.ts";
-
-function invalidResponse(): ApiError {
-  return new ApiError(502, "INVALID_RESPONSE", "The server sent an unexpected response.");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isNullableString(value: unknown): value is string | null {
-  return value === null || typeof value === "string";
-}
 
 function isMembership(value: unknown): value is Membership {
   return (
@@ -19,7 +8,7 @@ function isMembership(value: unknown): value is Membership {
     typeof value.organizationId === "string" &&
     typeof value.organizationName === "string" &&
     typeof value.organizationSlug === "string" &&
-    ORG_ROLES.includes(value.role as Membership["role"])
+    isOneOf(ORG_ROLES, value.role)
   );
 }
 

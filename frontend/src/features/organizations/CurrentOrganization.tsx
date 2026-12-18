@@ -18,7 +18,7 @@ type OrganizationState = { status: "loading" } | OrganizationResult;
 
 /** The selected organization, fetched with X-Organization-Id, and the user's role in it. */
 export function CurrentOrganization() {
-  const { meState, current, reload } = useOrganizations();
+  const { current } = useOrganizations();
   const organizationId = current?.organizationId ?? null;
   // The result remembers which organization it belongs to: after switching, the
   // old result no longer matches and the panel shows "loading" until the new one.
@@ -44,27 +44,8 @@ export function CurrentOrganization() {
     };
   }, [organizationId]);
 
-  if (meState.status === "idle" || meState.status === "loading") {
-    return <p role="status">Loading your organizations…</p>;
-  }
-  if (meState.status === "error") {
-    return (
-      <div className="notice notice--error" role="alert">
-        <p>Your profile could not be loaded: {meState.message}</p>
-        <button type="button" className="button" onClick={reload}>
-          Retry
-        </button>
-      </div>
-    );
-  }
-  if (current === null) {
-    return (
-      <p>
-        You are not a member of any organization yet. Ask an organization admin to add{" "}
-        {meState.me.email ? <strong>{meState.me.email}</strong> : "you"}.
-      </p>
-    );
-  }
+  // Rendered under <RequireOrganization>, so an organization is selected.
+  if (current === null) return null;
 
   return (
     <section className="org-card" aria-labelledby="org-card-title">

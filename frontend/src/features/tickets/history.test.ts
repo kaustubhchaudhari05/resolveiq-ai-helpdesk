@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+
+import { makeEvent, SAM_ID } from "../../test/ticketFixtures.ts";
+import { describeEvent } from "./history.ts";
+
+const nameOf = (id: string) => (id === SAM_ID ? "sam.agent" : null);
+
+describe("describeEvent", () => {
+  it("describes creation", () => {
+    expect(describeEvent(makeEvent(), nameOf)).toEqual(["created the ticket"]);
+  });
+
+  it("describes a status change with labels", () => {
+    const event = makeEvent({
+      action: "ticket.status_changed",
+      changes: { status: { from: "OPEN", to: "IN_PROGRESS" } },
+    });
+    expect(describeEvent(event, nameOf)).toEqual(["changed status from Open to In progress"]);
+  });
+
+  it("names a known assignee", () => {
+    const event = makeEvent({
+      action: "ticket.assignee_changed",
+      changes: { assigneeId: { from: null, to: SAM_ID } },
+    });
+    expect(describeEvent(event, nameOf)).toEqual(["assigned the ticket to sam.agent"]);
+  });
+
+  it("does not invent a name for an unknown assignee", () => {
+    const event = makeEvent({
+      action: "ticket.assignee_changed",
+      changes: { assigneeId: { from: null, to: "someone-else" } },
+    });
+    expect(describeEvent(event, nameOf)).toEqual(["changed the assignee"]);
+  });
+
+  it("describes unassigning", () => {
+    const event = makeEvent({
+      action: "ticket.assignee_changed",
+      changes: { assigneeId: { from: SAM_ID, to: null } },
+    });
+    expect(describeEvent(event, nameOf)).toEqual(["unassigned the ticket"]);
+  });
+
+  it("lists every field of an update; text only as edited", () => {
+    const event = makeEvent({
+      action: "ticket.updated",
+      changes: {
+        title: { changed: true },
+        affectedService: { changed: true },
+        priority: { from: "LOW", to: "CRITICAL" },
+        category: { from: null, to: "EMAIL" },
+      },
+    });
+    expect(describeEvent(event, nameOf)).toEqual([
+      "edited the title",
+      "edited the affected service",
+      "changed priority from Low to Critical",
+      "changed category from none to Email",
+    ]);
+  });
+
+  it("copes with unexpected change data", () => {
+    const event = makeEvent({ action: "ticket.status_changed", changes: { status: "weird" } });
+    expect(describeEvent(event, nameOf)).toEqual(["changed the status"]);
+    const update = makeEvent({ action: "ticket.updated", changes: {} });
+    expect(describeEvent(update, nameOf)).toEqual(["updated the ticket"]);
+  });
+});
