@@ -15,6 +15,7 @@ from app.core.permissions import OrgRole
 from app.core.security import Principal
 from app.infrastructure.database import Database
 from app.main import create_app
+from app.modules.audit.service import AuditContext
 from app.modules.organizations.models import Membership, Organization
 from app.modules.organizations.repository import MembershipRepository
 from app.modules.organizations.service import change_member_role
@@ -275,7 +276,13 @@ async def test_two_admins_cannot_both_step_down_at_once(migrated_database_url: s
     async def step_down(membership_id: uuid.UUID) -> str:
         try:
             async with database.session() as session:
-                await change_member_role(session, org.id, membership_id, OrgRole.EMPLOYEE)
+                await change_member_role(
+                    session,
+                    AuditContext(actor_id=alice.id),
+                    org.id,
+                    membership_id,
+                    OrgRole.EMPLOYEE,
+                )
         except ConflictError as error:
             return error.code
         return "ok"

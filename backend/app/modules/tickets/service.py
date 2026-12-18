@@ -10,6 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ConflictError, ForbiddenError, NotFoundError
 from app.core.permissions import Permission, role_has_permission
+from app.modules.audit import queries as audit_queries
+from app.modules.audit.models import AuditAction, AuditTargetType
+from app.modules.audit.queries import EventPage
+from app.modules.audit.service import AuditContext, change, record
 from app.modules.organizations.repository import MembershipRepository, OrganizationRepository
 from app.modules.tickets.enums import TicketCategory, TicketPriority, TicketStatus
 from app.modules.tickets.models import Ticket, TicketComment
@@ -18,7 +22,6 @@ from app.modules.tickets.repository import (
     TicketFilters,
     TicketRepository,
     TicketSort,
-    UserDirectory,
 )
 from app.modules.tickets.workflow import (
     Actor,
@@ -26,6 +29,7 @@ from app.modules.tickets.workflow import (
     apply_transition,
     available_transitions,
 )
+from app.modules.users.repository import UserDirectory, UserRepository
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,11 @@ class Viewer:
     can_read_all: bool
     can_manage: bool
     can_comment_internal: bool
+    request_id: str | None = None
+
+    @property
+    def audit(self) -> AuditContext:
+        return AuditContext(actor_id=self.user_id, request_id=self.request_id)
 
     def actor_for(self, ticket: Ticket) -> Actor | None:
         if self.can_manage:
@@ -107,7 +116,7 @@ def _transitions_for(viewer: Viewer, ticket: Ticket) -> list[TicketStatus]:
 
 
 async def _view(session: AsyncSession, viewer: Viewer, ticket: Ticket) -> TicketView:
-    users = await TicketRepository(session).users([ticket.requester_id, ticket.assignee_id])
+    users = await UserRepository(session).directory([ticket.requester_id, ticket.assignee_id])
     return TicketView(ticket, users, _transitions_for(viewer, ticket))
 
 
@@ -162,8 +171,69 @@ async def create_ticket(
     )
     session.add(ticket)
     await session.flush()
+    _record(
+        session,
+        viewer,
+        ticket,
+        AuditAction.TICKET_CREATED,
+        {
+            "number": ticket.number,
+            "priority": ticket.priority.value,
+            "category": None if category is None else category.value,
+        },
+    )
+    await session.flush()
     await session.refresh(ticket)
     return await _view(session, viewer, ticket)
+
+
+def _record(
+    session: AsyncSession,
+    viewer: Viewer,
+    ticket: Ticket,
+    action: AuditAction,
+    changes: dict[str, object],
+) -> None:
+    record(
+        session,
+        viewer.audit,
+        organization_id=ticket.organization_id,
+        action=action,
+        target_type=AuditTargetType.TICKET,
+        target_id=ticket.id,
+        changes=changes,
+    )
+
+
+def _record_status(
+    session: AsyncSession, viewer: Viewer, ticket: Ticket, before: TicketStatus
+) -> None:
+    if ticket.status is not before:
+        _record(
+            session,
+            viewer,
+            ticket,
+            AuditAction.TICKET_STATUS_CHANGED,
+            {"status": change(before.value, ticket.status.value)},
+        )
+
+
+def _field_changes(ticket: Ticket, changes: "TicketChanges") -> dict[str, object]:
+    """What a PATCH changes besides assignee and status. Ticket text is never
+    recorded, only that it changed."""
+    recorded: dict[str, object] = {}
+    for name, key in (
+        ("title", "title"),
+        ("description", "description"),
+        ("affected_service", "affectedService"),
+    ):
+        if name in changes.fields and getattr(changes, name) != getattr(ticket, name):
+            recorded[key] = {"changed": True}
+    if "priority" in changes.fields and changes.priority not in (None, ticket.priority):
+        recorded["priority"] = change(ticket.priority.value, changes.priority)
+    if "category" in changes.fields and changes.category != ticket.category:
+        recorded["category"] = change(ticket.category, changes.category)
+    return recorded
 
 
 async def list_tickets(
@@ -188,10 +258,20 @@ async def list_tickets(
     tickets, total = await repository.page(
         viewer.organization_id, filters, sort=sort, offset=offset, limit=limit
     )
-    users = await repository.users(
+    users = await UserRepository(session).directory(
         user_id for ticket in tickets for user_id in (ticket.requester_id, ticket.assignee_id)
     )
     return [TicketView(t, users, _transitions_for(viewer, t)) for t in tickets], total
+
+
+async def ticket_history(
+    session: AsyncSession, viewer: Viewer, number: int, *, offset: int, limit: int
+) -> EventPage:
+    """Status, assignee and field events of a ticket the viewer can see, oldest first."""
+    ticket = await _visible_ticket(session, viewer, number)
+    return await audit_queries.ticket_history(
+        session, viewer.organization_id, ticket.id, offset=offset, limit=limit
+    )
 
 
 async def get_ticket(session: AsyncSession, viewer: Viewer, number: int) -> TicketView:
@@ -239,6 +319,19 @@ async def update_ticket(
     if final_status is TicketStatus.IN_PROGRESS and assignee_id is None:
         raise ConflictError("ASSIGNEE_REQUIRED", "A ticket IN_PROGRESS must keep an assignee.")
 
+    updated = _field_changes(ticket, changes)
+    if updated:
+        _record(session, viewer, ticket, AuditAction.TICKET_UPDATED, updated)
+    if assignee_id != ticket.assignee_id:
+        _record(
+            session,
+            viewer,
+            ticket,
+            AuditAction.TICKET_ASSIGNEE_CHANGED,
+            {"assigneeId": change(ticket.assignee_id, assignee_id)},
+        )
+    status_before = ticket.status
+
     if "title" in changes.fields and changes.title is not None:
         ticket.title = changes.title
     if "description" in changes.fields and changes.description is not None:
@@ -254,6 +347,7 @@ async def update_ticket(
         ticket.status = status_result.status
         ticket.resolved_at = status_result.resolved_at
         ticket.closed_at = status_result.closed_at
+    _record_status(session, viewer, ticket, status_before)
 
     await session.flush()
     await session.refresh(ticket)
@@ -274,7 +368,7 @@ async def list_comments(
         offset=offset,
         limit=limit,
     )
-    users = await TicketRepository(session).users(c.author_id for c in comments)
+    users = await UserRepository(session).directory(c.author_id for c in comments)
     return [CommentView(c, users) for c in comments], total
 
 
@@ -306,11 +400,13 @@ async def add_comment(
         result = apply_transition(
             _state(ticket), TicketStatus.IN_PROGRESS, Actor.REQUESTER, now=_now()
         )
+        status_before = ticket.status
         ticket.status = result.status
         ticket.resolved_at = result.resolved_at
         ticket.closed_at = result.closed_at
+        _record_status(session, viewer, ticket, status_before)
 
     await session.flush()
     await session.refresh(comment)
-    users = await TicketRepository(session).users([comment.author_id])
+    users = await UserRepository(session).directory([comment.author_id])
     return CommentView(comment, users)

@@ -73,6 +73,7 @@ never role names. The mapping is in `backend/app/core/permissions.py`.
 | `ticket:read_all` | ✓ | ✓ | |
 | `ticket:manage` | ✓ | ✓ | |
 | `comment:internal` | ✓ | ✓ | |
+| `audit:read` | ✓ | | |
 
 A missing permission returns `403 FORBIDDEN`. Creating an organization is a
 platform action that requires `SUPER_ADMIN`.
@@ -150,7 +151,41 @@ code with no database and no role names. The caller passes the actor:
 - AI suggestions never change a ticket's status. Only an authorized person
   does.
 
-## 7. Tests
+## 7. Audit log
+
+Security-relevant changes write a row to `audit_events` **in the same
+transaction** as the change. A change is never saved without its event, and a
+failed change leaves no event.
+
+| Action | Recorded `changes` |
+|---|---|
+| `organization.created` | `name`, `slug` |
+| `organization.renamed` | `name` from → to |
+| `membership.added` / `membership.removed` | `userId`, `role` |
+| `membership.role_changed` | `userId`, `role` from → to |
+| `ticket.created` | `number`, `priority`, `category` |
+| `ticket.updated` | `priority` / `category` from → to; title, description and affected service only as `{"changed": true}` |
+| `ticket.assignee_changed` | `assigneeId` from → to |
+| `ticket.status_changed` | `status` from → to, including the automatic move when a requester replies |
+
+- **Contents of each event:** the actor, the target (`ticket`, `membership` or
+  `organization` plus its id), and the request id that links it to the
+  request log.
+- **No ticket text:** ticket text is confidential and never goes into the log.
+- **No empty events:** a request that changes nothing writes no event.
+- **Insert-only:** a database trigger rejects any `UPDATE` of `audit_events`.
+  `DELETE` stays possible so that deleting an organization removes its events
+  too (retention).
+
+**Reading the log:**
+- `GET /organization/audit-events` needs `audit:read` (ORG_ADMIN). It returns
+  the newest events first and accepts `page`, `pageSize`, `targetType` and
+  `targetId`. It includes request ids.
+- `GET /tickets/{number}/history` is open to anyone who can see the ticket.
+  It returns that ticket's created, updated, assignee and status events,
+  oldest first, without request ids.
+
+## 8. Tests
 
 `backend/tests/integration/test_organizations_api.py` covers:
 
@@ -176,3 +211,12 @@ the assignee rule and the timestamps.
 - internal notes;
 - the reply rule;
 - concurrent creates getting distinct numbers.
+
+`backend/tests/integration/test_audit.py` covers:
+
+- an event for every action;
+- the request id link;
+- no events for failed changes or changes that do nothing;
+- no ticket text in the log;
+- read permissions and cross-organization isolation;
+- the UPDATE trigger.

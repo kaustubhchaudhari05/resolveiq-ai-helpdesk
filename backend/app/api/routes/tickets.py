@@ -3,16 +3,17 @@ tickets are addressed by their per-organization number (/tickets/42)."""
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, status
 from pydantic import ConfigDict, Field, model_validator
 
 from app.api.dependencies.database import DbSession
 from app.api.dependencies.tenancy import Tenant, TenantContext, require
-from app.api.schemas import ApiModel
+from app.api.schemas import ApiModel, UserOut
 from app.core.errors import AppError
 from app.core.permissions import Permission
+from app.modules.audit.models import AuditAction, AuditEvent
 from app.modules.tickets import service
 from app.modules.tickets.enums import TicketCategory, TicketPriority, TicketStatus
 from app.modules.tickets.models import (
@@ -20,7 +21,8 @@ from app.modules.tickets.models import (
     TEXT_MAX_LENGTH,
     TITLE_MAX_LENGTH,
 )
-from app.modules.tickets.repository import TicketFilters, TicketSort, UserSummary
+from app.modules.tickets.repository import TicketFilters, TicketSort
+from app.modules.users.repository import UserDirectory
 
 router = APIRouter(tags=["tickets"])
 
@@ -40,6 +42,7 @@ def viewer_of(tenant: TenantContext) -> service.Viewer:
         can_read_all=tenant.can(Permission.TICKET_READ_ALL),
         can_manage=tenant.can(Permission.TICKET_MANAGE),
         can_comment_internal=tenant.can(Permission.COMMENT_INTERNAL),
+        request_id=tenant.request_id,
     )
 
 
@@ -93,20 +96,6 @@ class UpdateTicketRequest(RequestModel):
 class CreateCommentRequest(RequestModel):
     body: LongText
     is_internal: bool = False
-
-
-class UserOut(ApiModel):
-    id: uuid.UUID
-    username: str | None
-    email: str | None
-
-    @classmethod
-    def of(cls, user: UserSummary) -> "UserOut":
-        return cls(id=user.id, username=user.username, email=user.email)
-
-    @classmethod
-    def maybe(cls, user: UserSummary | None) -> "UserOut | None":
-        return None if user is None else cls.of(user)
 
 
 class TicketSummaryOut(ApiModel):
@@ -182,6 +171,31 @@ class CommentOut(ApiModel):
             is_internal=c.is_internal,
             created_at=c.created_at,
         )
+
+
+class TicketEventOut(ApiModel):
+    id: uuid.UUID
+    action: AuditAction
+    actor: UserOut | None
+    changes: dict[str, Any]
+    created_at: datetime
+
+    @classmethod
+    def of(cls, event: AuditEvent, users: UserDirectory) -> "TicketEventOut":
+        return cls(
+            id=event.id,
+            action=event.action,
+            actor=UserOut.maybe(users.get(event.actor_id)),
+            changes=event.changes,
+            created_at=event.created_at,
+        )
+
+
+class TicketEventPage(ApiModel):
+    items: list[TicketEventOut]
+    total: int
+    page: int
+    page_size: int
 
 
 class CommentPage(ApiModel):
@@ -310,3 +324,24 @@ async def add_comment(
         session, viewer_of(tenant), number, body=body.body, is_internal=body.is_internal
     )
     return CommentOut.of(view)
+
+
+@router.get("/tickets/{number}/history", response_model=TicketEventPage)
+async def ticket_history(
+    number: TicketNumber,
+    tenant: Tenant,
+    session: DbSession,
+    page: PageNumber = 1,
+    page_size: PageSize = 20,
+) -> TicketEventPage:
+    """Who created the ticket and changed its fields, assignee and status; oldest
+    first. Ticket text changes appear as `{"changed": true}`, never the text."""
+    result = await service.ticket_history(
+        session, viewer_of(tenant), number, offset=(page - 1) * page_size, limit=page_size
+    )
+    return TicketEventPage(
+        items=[TicketEventOut.of(e, result.users) for e in result.events],
+        total=result.total,
+        page=page,
+        page_size=page_size,
+    )

@@ -1,8 +1,8 @@
 """Ticket and comment queries. Every query is constrained by organization_id."""
 
 import uuid
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.tickets.enums import TicketCategory, TicketPriority, TicketStatus
 from app.modules.tickets.models import Ticket, TicketComment
-from app.modules.users.models import User
 
 
 class TicketSort(StrEnum):
@@ -35,26 +34,6 @@ class TicketFilters:
     # `assignee_id` wins over `unassigned`.
     assignee_id: uuid.UUID | None = None
     unassigned: bool = False
-
-
-@dataclass(frozen=True)
-class UserSummary:
-    id: uuid.UUID
-    username: str | None
-    email: str | None
-
-
-@dataclass
-class UserDirectory:
-    """Users referenced by tickets or comments, looked up in one query."""
-
-    users: dict[uuid.UUID, UserSummary] = field(default_factory=dict)
-
-    def get(self, user_id: uuid.UUID | None) -> UserSummary | None:
-        return None if user_id is None else self.users.get(user_id)
-
-    def require(self, user_id: uuid.UUID) -> UserSummary:
-        return self.users[user_id]
 
 
 _PRIORITY_RANK = case(
@@ -131,20 +110,6 @@ class TicketRepository:
             .limit(limit)
         )
         return list(tickets), total
-
-    async def users(self, user_ids: Iterable[uuid.UUID | None]) -> UserDirectory:
-        ids = {user_id for user_id in user_ids if user_id is not None}
-        if not ids:
-            return UserDirectory()
-        rows = await self._session.execute(
-            select(User.id, User.username, User.email).where(User.id.in_(ids))
-        )
-        return UserDirectory(
-            {
-                user_id: UserSummary(id=user_id, username=username, email=email)
-                for user_id, username, email in rows
-            }
-        )
 
 
 class CommentRepository:

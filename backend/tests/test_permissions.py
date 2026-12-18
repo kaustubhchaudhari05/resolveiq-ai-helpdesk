@@ -13,6 +13,7 @@ EXPECTED = {
         Permission.TICKET_READ_ALL,
         Permission.TICKET_MANAGE,
         Permission.COMMENT_INTERNAL,
+        Permission.AUDIT_READ,
     },
     OrgRole.SUPPORT_AGENT: {
         Permission.ORGANIZATION_READ,

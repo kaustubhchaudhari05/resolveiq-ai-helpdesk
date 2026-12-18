@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import ConfigDict, Field, field_validator
 
 from app.api.dependencies.database import DbSession
@@ -17,6 +17,7 @@ from app.api.dependencies.users import CurrentUser
 from app.api.schemas import ApiModel
 from app.core.errors import ForbiddenError
 from app.core.permissions import OrgRole, Permission
+from app.modules.audit.service import AuditContext
 from app.modules.organizations import service
 from app.modules.organizations.models import Organization
 from app.modules.organizations.repository import (
@@ -107,13 +108,16 @@ class MemberPage(ApiModel):
 
 @router.post("/organizations", response_model=OrganizationOut, status_code=status.HTTP_201_CREATED)
 async def create_organization(
-    body: CreateOrganizationRequest, current: CurrentUser, session: DbSession
+    body: CreateOrganizationRequest, request: Request, current: CurrentUser, session: DbSession
 ) -> OrganizationOut:
     """SUPER_ADMIN only. The user with `adminEmail` becomes the first ORG_ADMIN."""
     if not current.is_super_admin:
         raise ForbiddenError()
+    audit = AuditContext(
+        actor_id=current.user.id, request_id=getattr(request.state, "request_id", None)
+    )
     organization = await service.create_organization(
-        session, name=body.name, slug=body.slug, admin_email=body.admin_email
+        session, audit, name=body.name, slug=body.slug, admin_email=body.admin_email
     )
     return OrganizationOut.of(organization)
 
@@ -132,7 +136,9 @@ async def update_organization(
     tenant: Annotated[TenantContext, Depends(require(Permission.ORGANIZATION_UPDATE))],
     session: DbSession,
 ) -> OrganizationOut:
-    organization = await service.rename_organization(session, tenant.organization_id, body.name)
+    organization = await service.rename_organization(
+        session, tenant.audit, tenant.organization_id, body.name
+    )
     return OrganizationOut.of(organization)
 
 
@@ -158,7 +164,7 @@ async def add_member(
     session: DbSession,
 ) -> MemberOut:
     member = await service.add_member(
-        session, tenant.organization_id, email=body.email, role=body.role
+        session, tenant.audit, tenant.organization_id, email=body.email, role=body.role
     )
     return MemberOut.of(member)
 
@@ -171,7 +177,7 @@ async def update_member(
     session: DbSession,
 ) -> MemberOut:
     member = await service.change_member_role(
-        session, tenant.organization_id, membership_id, body.role
+        session, tenant.audit, tenant.organization_id, membership_id, body.role
     )
     return MemberOut.of(member)
 
@@ -182,5 +188,5 @@ async def remove_member(
     tenant: Annotated[TenantContext, Depends(require(Permission.MEMBERSHIP_MANAGE))],
     session: DbSession,
 ) -> Response:
-    await service.remove_member(session, tenant.organization_id, membership_id)
+    await service.remove_member(session, tenant.audit, tenant.organization_id, membership_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

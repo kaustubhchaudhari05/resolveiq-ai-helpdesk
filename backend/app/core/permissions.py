@@ -26,6 +26,8 @@ class Permission(StrEnum):
     TICKET_MANAGE = "ticket:manage"
     # Write and read internal (staff-only) comments.
     COMMENT_INTERNAL = "comment:internal"
+    # Read the organization's audit log.
+    AUDIT_READ = "audit:read"
 
 
 ROLE_PERMISSIONS: dict[OrgRole, frozenset[Permission]] = {

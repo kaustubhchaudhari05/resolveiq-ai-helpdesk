@@ -13,6 +13,7 @@ from app.api.dependencies.database import DbSession
 from app.api.dependencies.users import AuthenticatedUser, CurrentUser
 from app.core.errors import BadRequestError, ForbiddenError
 from app.core.permissions import OrgRole, Permission, role_has_permission
+from app.modules.audit.service import AuditContext
 from app.modules.organizations.repository import MembershipRepository
 
 ORGANIZATION_HEADER = "X-Organization-Id"
@@ -25,6 +26,11 @@ class TenantContext:
     organization_id: uuid.UUID
     current: AuthenticatedUser
     role: OrgRole
+    request_id: str | None = None
+
+    @property
+    def audit(self) -> AuditContext:
+        return AuditContext(actor_id=self.current.user.id, request_id=self.request_id)
 
     def can(self, permission: Permission) -> bool:
         return role_has_permission(self.role, permission)
@@ -60,7 +66,12 @@ async def get_tenant(request: Request, current: CurrentUser, session: DbSession)
         )
         raise ForbiddenError("You are not a member of this organization.")
     request.state.organization_id = organization_id
-    return TenantContext(organization_id=organization_id, current=current, role=membership.role)
+    return TenantContext(
+        organization_id=organization_id,
+        current=current,
+        role=membership.role,
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 Tenant = Annotated[TenantContext, Depends(get_tenant)]
