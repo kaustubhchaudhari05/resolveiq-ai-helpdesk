@@ -69,6 +69,10 @@ never role names. The mapping is in `backend/app/core/permissions.py`.
 | `organization:update` | ✓ | | |
 | `membership:read` | ✓ | ✓ | |
 | `membership:manage` | ✓ | | |
+| `ticket:create` | ✓ | ✓ | ✓ |
+| `ticket:read_all` | ✓ | ✓ | |
+| `ticket:manage` | ✓ | ✓ | |
+| `comment:internal` | ✓ | ✓ | |
 
 A missing permission returns `403 FORBIDDEN`. Creating an organization is a
 platform action that requires `SUPER_ADMIN`.
@@ -94,7 +98,27 @@ platform action that requires `SUPER_ADMIN`.
 - An organization always keeps at least one `ORG_ADMIN`. Admin changes lock
   the organization row, so two admins cannot step down at the same moment.
 
-## 5. Ticket status changes
+## 5. Ticket endpoints
+
+Tickets are addressed by their per-organization number (`/tickets/42`) inside
+the organization from the header.
+
+**Who sees what.** Anyone with `ticket:read_all` (staff) sees every ticket of
+the organization. Everyone else sees only tickets they requested. The list is
+filtered in the query, and a ticket you can't see is `404 TICKET_NOT_FOUND`,
+the same as one that doesn't exist. Internal comments are left out unless you
+have `comment:internal`.
+
+| Endpoint | Rules |
+|---|---|
+| `POST /tickets` `{title, description, category?, affectedService?, priority?}` | `ticket:create`. The caller becomes the requester. Only staff may set `priority` (`403`); the default is `MEDIUM`. The number is the organization's highest number plus 1, assigned while the organization row is locked. |
+| `GET /tickets` | Accepts `page`, `pageSize` (1–100) and `sort` (`createdAt`, `updatedAt`, `priority`, `number`; prefix `-` for descending; default `-createdAt`). Filters: `status`, `priority` and `category` (each repeatable), `assignee` (`me`, `none` or a user id) and `requester=me`. Filters can't widen what a non-staff user sees. |
+| `GET /tickets/{number}` | Includes `availableTransitions` for the caller. |
+| `PATCH /tickets/{number}` | Changes fields, assignee and status in one go, with the ticket row locked. `category`, `affectedService`, `priority` and `assigneeId` need `ticket:manage`. The requester may change `title`/`description` only while the ticket is OPEN (`409 TICKET_NOT_EDITABLE`). A CLOSED ticket only accepts a status request, which is rejected. The assignee must be a member of this organization with `ticket:manage` (`422 INVALID_ASSIGNEE`). A ticket left IN_PROGRESS must have an assignee (`409 ASSIGNEE_REQUIRED`). |
+| `GET /tickets/{number}/comments` | Accepts `page` and `pageSize`. Oldest first. |
+| `POST /tickets/{number}/comments` `{body, isInternal?}` | `isInternal` needs `comment:internal` (`403`). A CLOSED ticket returns `409 TICKET_CLOSED`. A public reply by the requester to a WAITING_FOR_EMPLOYEE ticket moves it to IN_PROGRESS, or to OPEN if it is unassigned. |
+
+## 6. Ticket status changes
 
 Status rules live in `backend/app/modules/tickets/workflow.py`, which is pure
 code with no database and no role names. The caller passes the actor:
@@ -126,7 +150,7 @@ code with no database and no role names. The caller passes the actor:
 - AI suggestions never change a ticket's status. Only an authorized person
   does.
 
-## 6. Tests
+## 7. Tests
 
 `backend/tests/integration/test_organizations_api.py` covers:
 
@@ -142,3 +166,13 @@ concurrent last-admin case.
 
 `backend/tests/test_ticket_workflow.py` checks every status pair for both actors,
 the assignee rule and the timestamps.
+
+`backend/tests/integration/test_tickets_api.py` covers:
+
+- cross-organization isolation;
+- employees seeing only their own tickets;
+- field permissions per role;
+- assignee rules;
+- internal notes;
+- the reply rule;
+- concurrent creates getting distinct numbers.

@@ -4,97 +4,11 @@ Setup per test: super creates Acme (admin alice) and Globex (admin oscar);
 alice adds sam (SUPPORT_AGENT) and emma (EMPLOYEE) to Acme.
 """
 
-from collections.abc import Iterator
-from dataclasses import dataclass
-from typing import Any, cast
-
 import pytest
-from fastapi.testclient import TestClient
-from httpx import Response
 
-from app.main import create_app
-from tests.auth_helpers import make_token, make_validator
-from tests.conftest import FakeDependency, make_settings
+from tests.integration.api_helpers import Api, error_code
 
 pytestmark = pytest.mark.integration
-
-USERS = {
-    "super": "00000000-0000-0000-0000-00000000000a",
-    "alice": "00000000-0000-0000-0000-000000000001",
-    "sam": "00000000-0000-0000-0000-000000000002",
-    "emma": "00000000-0000-0000-0000-000000000003",
-    "oscar": "00000000-0000-0000-0000-000000000004",
-    "nobody": "00000000-0000-0000-0000-000000000005",
-}
-
-
-def token_headers(name: str) -> dict[str, str]:
-    roles = ["SUPER_ADMIN"] if name == "super" else []
-    token = make_token(
-        sub=USERS[name],
-        preferred_username=name,
-        email=f"{name}@example.test",
-        realm_access={"roles": roles},
-    )
-    return {"Authorization": f"Bearer {token}"}
-
-
-@dataclass
-class Api:
-    client: TestClient
-    acme: str
-    globex: str
-
-    def call(
-        self, method: str, path: str, user: str, org: str | None = None, **kwargs: Any
-    ) -> Response:
-        headers = token_headers(user)
-        if org is not None:
-            headers["X-Organization-Id"] = org
-        return cast(
-            Response, self.client.request(method, f"/api/v1{path}", headers=headers, **kwargs)
-        )
-
-    def members(self, user: str, org: str) -> dict[str, dict[str, Any]]:
-        response = self.call("GET", "/organization/members", user, org)
-        assert response.status_code == 200, response.text
-        return {m["username"]: m for m in response.json()["items"]}
-
-
-@pytest.fixture
-def api(migrated_database_url: str) -> Iterator[Api]:
-    app = create_app(
-        make_settings(database_url=migrated_database_url),
-        redis=FakeDependency(),
-        token_validator=make_validator(),
-    )
-    with TestClient(app) as client:
-        api = Api(client, "", "")
-        for name in USERS:  # users exist after their first request
-            assert api.call("GET", "/me", name).status_code == 200
-        for name, slug, admin in (("Acme", "acme", "alice"), ("Globex", "globex", "oscar")):
-            response = api.call(
-                "POST",
-                "/organizations",
-                "super",
-                json={"name": name, "slug": slug, "adminEmail": f"{admin}@example.test"},
-            )
-            assert response.status_code == 201, response.text
-            setattr(api, slug, response.json()["id"])
-        for name, role in (("sam", "SUPPORT_AGENT"), ("emma", "EMPLOYEE")):
-            response = api.call(
-                "POST",
-                "/organization/members",
-                "alice",
-                api.acme,
-                json={"email": f"{name}@example.test", "role": role},
-            )
-            assert response.status_code == 201, response.text
-        yield api
-
-
-def error_code(response: Response) -> str:
-    return str(response.json()["error"]["code"])
 
 
 # --- creating organizations ----------------------------------------------------

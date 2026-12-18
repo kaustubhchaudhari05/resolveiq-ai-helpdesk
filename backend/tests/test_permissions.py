@@ -9,9 +9,20 @@ EXPECTED = {
         Permission.ORGANIZATION_UPDATE,
         Permission.MEMBERSHIP_READ,
         Permission.MEMBERSHIP_MANAGE,
+        Permission.TICKET_CREATE,
+        Permission.TICKET_READ_ALL,
+        Permission.TICKET_MANAGE,
+        Permission.COMMENT_INTERNAL,
     },
-    OrgRole.SUPPORT_AGENT: {Permission.ORGANIZATION_READ, Permission.MEMBERSHIP_READ},
-    OrgRole.EMPLOYEE: {Permission.ORGANIZATION_READ},
+    OrgRole.SUPPORT_AGENT: {
+        Permission.ORGANIZATION_READ,
+        Permission.MEMBERSHIP_READ,
+        Permission.TICKET_CREATE,
+        Permission.TICKET_READ_ALL,
+        Permission.TICKET_MANAGE,
+        Permission.COMMENT_INTERNAL,
+    },
+    OrgRole.EMPLOYEE: {Permission.ORGANIZATION_READ, Permission.TICKET_CREATE},
 }
 
 

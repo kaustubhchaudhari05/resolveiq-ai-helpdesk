@@ -16,6 +16,7 @@ from alembic.config import Config
 
 from app.infrastructure.database import Database
 from app.infrastructure.redis import RedisClient
+from tests.integration.api_helpers import Api, run_api
 
 # Development-only test role; not a secret (Postgres is bound to 127.0.0.1).
 TEST_DATABASE_URL = os.environ.get(
@@ -74,3 +75,9 @@ def migrated_database_url(database_url: str) -> Iterator[str]:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+@pytest.fixture
+def api(migrated_database_url: str) -> Iterator[Api]:
+    """See tests/integration/api_helpers.py for the users and organizations."""
+    yield from run_api(migrated_database_url)

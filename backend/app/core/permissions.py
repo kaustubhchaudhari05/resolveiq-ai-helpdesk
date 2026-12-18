@@ -19,12 +19,28 @@ class Permission(StrEnum):
     ORGANIZATION_UPDATE = "organization:update"
     MEMBERSHIP_READ = "membership:read"
     MEMBERSHIP_MANAGE = "membership:manage"
+    TICKET_CREATE = "ticket:create"
+    # See every ticket of the organization (others see only their own).
+    TICKET_READ_ALL = "ticket:read_all"
+    # Edit any ticket's fields, assign it and change its status as staff.
+    TICKET_MANAGE = "ticket:manage"
+    # Write and read internal (staff-only) comments.
+    COMMENT_INTERNAL = "comment:internal"
 
 
 ROLE_PERMISSIONS: dict[OrgRole, frozenset[Permission]] = {
     OrgRole.ORG_ADMIN: frozenset(Permission),
-    OrgRole.SUPPORT_AGENT: frozenset({Permission.ORGANIZATION_READ, Permission.MEMBERSHIP_READ}),
-    OrgRole.EMPLOYEE: frozenset({Permission.ORGANIZATION_READ}),
+    OrgRole.SUPPORT_AGENT: frozenset(
+        {
+            Permission.ORGANIZATION_READ,
+            Permission.MEMBERSHIP_READ,
+            Permission.TICKET_CREATE,
+            Permission.TICKET_READ_ALL,
+            Permission.TICKET_MANAGE,
+            Permission.COMMENT_INTERNAL,
+        }
+    ),
+    OrgRole.EMPLOYEE: frozenset({Permission.ORGANIZATION_READ, Permission.TICKET_CREATE}),
 }
 
 
