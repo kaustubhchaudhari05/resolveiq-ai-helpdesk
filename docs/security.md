@@ -94,7 +94,39 @@ platform action that requires `SUPER_ADMIN`.
 - An organization always keeps at least one `ORG_ADMIN`. Admin changes lock
   the organization row, so two admins cannot step down at the same moment.
 
-## 5. Tests
+## 5. Ticket status changes
+
+Status rules live in `backend/app/modules/tickets/workflow.py`, which is pure
+code with no database and no role names. The caller passes the actor:
+**staff** (allowed to work on any ticket of the organization) or the ticket's
+**requester**.
+
+| From | To | Staff | Requester |
+|---|---|---|---|
+| OPEN | IN_PROGRESS, WAITING_FOR_EMPLOYEE, RESOLVED | yes | no |
+| OPEN | CLOSED (withdraw) | yes | yes |
+| IN_PROGRESS | OPEN, WAITING_FOR_EMPLOYEE, RESOLVED | yes | no |
+| WAITING_FOR_EMPLOYEE | IN_PROGRESS ("I replied") | yes | yes |
+| WAITING_FOR_EMPLOYEE | RESOLVED | yes | no |
+| RESOLVED | CLOSED (accept), IN_PROGRESS (reopen) | yes | yes |
+| CLOSED | (final) | no | no |
+
+- A move that isn't in the table, including a move to the same status, is
+  rejected with `409 INVALID_TRANSITION`.
+- A move that exists but isn't allowed for the actor is rejected with
+  `403 FORBIDDEN`.
+- IN_PROGRESS needs an assignee:
+  - staff get `409 ASSIGNEE_REQUIRED`;
+  - a requester sending an unassigned ticket back to work puts it in the
+    OPEN queue instead.
+- Timestamps:
+  - entering RESOLVED sets `resolved_at`;
+  - reopening clears it;
+  - entering CLOSED sets `closed_at`.
+- AI suggestions never change a ticket's status. Only an authorized person
+  does.
+
+## 6. Tests
 
 `backend/tests/integration/test_organizations_api.py` covers:
 
@@ -107,3 +139,6 @@ platform action that requires `SUPER_ADMIN`.
 
 `test_users_and_memberships.py` covers the database constraints and the
 concurrent last-admin case.
+
+`backend/tests/test_ticket_workflow.py` checks every status pair for both actors,
+the assignee rule and the timestamps.
