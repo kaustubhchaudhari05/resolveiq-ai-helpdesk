@@ -147,6 +147,25 @@ POST /tickets ──► ticket + analysis (PENDING), one transaction
   (category OTHER, priority MEDIUM, summary `[fake] <title>`, model
   `fake-scripted`), so the flow works without Ollama and is obviously not real.
 
+### Applying suggestions
+
+Staff with `ai:apply` (ORG_ADMIN, SUPPORT_AGENT) copy chosen suggestions onto
+the ticket with
+`POST /tickets/{number}/ai-analysis/{analysisId}/apply` `{"fields": [...]}`, where
+fields are any of `category`, `affectedService`, `priority`. The summary is only
+for reading; status, assignee and closing are never set from AI.
+
+- Only the ticket's **newest** analysis, and only when it `SUCCEEDED`, can be
+  applied (`409 AI_ANALYSIS_OUTDATED` / `AI_ANALYSIS_NOT_READY`), so staff apply
+  exactly what they looked at. Another ticket's or organization's analysis id is
+  `404 AI_ANALYSIS_NOT_FOUND`; a field without a suggestion is `422`.
+- The change goes through the normal ticket update (same row lock and checks).
+  Fields that already match are skipped; if nothing changes, no event is written.
+- It is audited as `ticket.ai_suggestion_applied` (not `ticket.updated`), with the
+  `analysisId` and the field changes, so AI-originated changes stay traceable in
+  the ticket history and the audit log. Ticket text is recorded only as
+  `{"changed": true}`.
+
 The worker logs `ai analysis finished` with `analysisId`, `organizationId`,
 `outcome` (`succeeded`, `failed`, `skipped`, `discarded`), `errorCode` and
 `requestId` (the API request that queued it), never ticket text.

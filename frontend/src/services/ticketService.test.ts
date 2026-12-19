@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { ORGANIZATION_HEADER } from "../lib/api/client.ts";
-import { makeComment, makeTicket, ORG_ID, pageOf } from "../test/ticketFixtures.ts";
+import { makeComment, makeEvent, makeTicket, ORG_ID, pageOf } from "../test/ticketFixtures.ts";
 import type { Ticket } from "../types/ticket.ts";
 import {
   addComment,
   createTicket,
   getTicket,
+  getTicketHistory,
   listComments,
   listTickets,
   ticketListParams,
@@ -116,6 +117,26 @@ describe("ticket service", () => {
     await expect(getTicket(ORG_ID, 7)).rejects.toMatchObject({
       status: 404,
       code: "TICKET_NOT_FOUND",
+    });
+  });
+
+  it("accepts history entries of applied AI suggestions", async () => {
+    const event = makeEvent({
+      action: "ticket.ai_suggestion_applied",
+      changes: { analysisId: "a1", priority: { from: "MEDIUM", to: "HIGH" } },
+    });
+    stubFetch(pageOf([event]));
+
+    const result = await getTicketHistory(ORG_ID, 42, 1, 100);
+
+    expect(result.items).toEqual([event]);
+  });
+
+  it("rejects history entries with an unknown action", async () => {
+    stubFetch(pageOf([{ ...makeEvent(), action: "ticket.deleted" }]));
+
+    await expect(getTicketHistory(ORG_ID, 42, 1, 100)).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
     });
   });
 });

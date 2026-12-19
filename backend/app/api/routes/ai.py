@@ -3,14 +3,15 @@ the ticket; applying a suggestion is a separate, audited action."""
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, status
+from pydantic import ConfigDict, Field, field_validator
 
 from app.api.dependencies.ai import DatabaseDep, Dispatcher
 from app.api.dependencies.database import DbSession
 from app.api.dependencies.tenancy import TenantContext, require
-from app.api.routes.tickets import TicketNumber
+from app.api.routes.tickets import TicketNumber, TicketOut, viewer_of
 from app.api.schemas import ApiModel, UserOut
 from app.core.errors import AppError
 from app.core.permissions import Permission
@@ -19,6 +20,26 @@ from app.modules.ai.models import AnalysisStatus
 from app.modules.tickets.enums import TicketCategory, TicketPriority
 
 router = APIRouter(tags=["ai"])
+
+ApiField = Literal["category", "affectedService", "priority"]
+FIELD_NAMES: dict[str, service.SuggestionField] = {
+    "category": service.SuggestionField.CATEGORY,
+    "affectedService": service.SuggestionField.AFFECTED_SERVICE,
+    "priority": service.SuggestionField.PRIORITY,
+}
+
+
+class ApplySuggestionsRequest(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fields: list[ApiField] = Field(min_length=1, max_length=3)
+
+    @field_validator("fields")
+    @classmethod
+    def _unique(cls, value: list[ApiField]) -> list[ApiField]:
+        if len(set(value)) != len(value):
+            raise ValueError("fields must be unique")
+        return value
 
 
 class AnalysisOut(ApiModel):
@@ -96,3 +117,27 @@ async def request_analysis(
             503, "AI_QUEUE_UNAVAILABLE", "AI analysis is unavailable right now. Try again later."
         )
     return AnalysisOut.of(view)
+
+
+@router.post(
+    "/tickets/{number}/ai-analysis/{analysis_id}/apply",
+    response_model=TicketOut,
+)
+async def apply_suggestions(
+    number: TicketNumber,
+    analysis_id: uuid.UUID,
+    body: ApplySuggestionsRequest,
+    tenant: Annotated[TenantContext, Depends(require(Permission.AI_APPLY))],
+    session: DbSession,
+) -> TicketOut:
+    """Copy chosen suggestions (category, affected service, priority) of the
+    ticket's newest successful analysis onto the ticket. Status, assignee and
+    closing are never set from AI. Audited as ticket.ai_suggestion_applied."""
+    view = await service.apply_suggestions(
+        session,
+        viewer_of(tenant),
+        number,
+        analysis_id,
+        frozenset(FIELD_NAMES[name] for name in body.fields),
+    )
+    return TicketOut.of(view)

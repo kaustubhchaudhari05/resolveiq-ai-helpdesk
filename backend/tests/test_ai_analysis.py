@@ -170,7 +170,9 @@ async def test_worker_llm_answers_analyses_with_the_fake_by_default() -> None:
 # --- permissions -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("permission", [Permission.AI_READ, Permission.AI_REQUEST])
+@pytest.mark.parametrize(
+    "permission", [Permission.AI_READ, Permission.AI_REQUEST, Permission.AI_APPLY]
+)
 def test_only_staff_use_ai_analyses(permission: Permission) -> None:
     assert role_has_permission(OrgRole.ORG_ADMIN, permission)
     assert role_has_permission(OrgRole.SUPPORT_AGENT, permission)

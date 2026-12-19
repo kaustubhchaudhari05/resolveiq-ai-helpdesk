@@ -40,6 +40,27 @@ const TEXT_FIELDS: Record<string, string> = {
   affectedService: "affected service",
 };
 
+/** Field changes of an update; text changes only as "<verb> the <field>". */
+function fieldPhrases(changes: Record<string, unknown>, textVerb: string): string[] {
+  const phrases: string[] = [];
+  for (const [key, label] of Object.entries(TEXT_FIELDS)) {
+    if (key in changes) phrases.push(`${textVerb} the ${label}`);
+  }
+  const priority = asChange(changes.priority);
+  if (priority) {
+    phrases.push(
+      `changed priority from ${priorityName(priority.from)} to ${priorityName(priority.to)}`,
+    );
+  }
+  const category = asChange(changes.category);
+  if (category) {
+    phrases.push(
+      `changed category from ${categoryName(category.from)} to ${categoryName(category.to)}`,
+    );
+  }
+  return phrases;
+}
+
 /**
  * What a history entry did, as short phrases ("changed priority from Low to
  * High"). Text changes are recorded without the text, so only "edited the
@@ -64,23 +85,10 @@ export function describeEvent(event: TicketEvent, nameOf: NameLookup): string[] 
       return [name ? `assigned the ticket to ${name}` : "changed the assignee"];
     }
     case "ticket.updated": {
-      const phrases: string[] = [];
-      for (const [key, label] of Object.entries(TEXT_FIELDS)) {
-        if (key in changes) phrases.push(`edited the ${label}`);
-      }
-      const priority = asChange(changes.priority);
-      if (priority) {
-        phrases.push(
-          `changed priority from ${priorityName(priority.from)} to ${priorityName(priority.to)}`,
-        );
-      }
-      const category = asChange(changes.category);
-      if (category) {
-        phrases.push(
-          `changed category from ${categoryName(category.from)} to ${categoryName(category.to)}`,
-        );
-      }
+      const phrases = fieldPhrases(changes, "edited");
       return phrases.length > 0 ? phrases : ["updated the ticket"];
     }
+    case "ticket.ai_suggestion_applied":
+      return ["applied AI suggestions", ...fieldPhrases(changes, "set")];
   }
 }

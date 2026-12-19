@@ -39,6 +39,7 @@ export const TICKET_ACTIONS = [
   "ticket.updated",
   "ticket.assignee_changed",
   "ticket.status_changed",
+  "ticket.ai_suggestion_applied",
 ] as const;
 export type TicketAction = (typeof TICKET_ACTIONS)[number];
 

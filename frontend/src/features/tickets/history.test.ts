@@ -60,6 +60,24 @@ describe("describeEvent", () => {
     ]);
   });
 
+  it("marks changes that came from AI suggestions", () => {
+    const event = makeEvent({
+      action: "ticket.ai_suggestion_applied",
+      changes: {
+        analysisId: "a1",
+        affectedService: { changed: true },
+        priority: { from: "MEDIUM", to: "HIGH" },
+        category: { from: null, to: "EMAIL" },
+      },
+    });
+    expect(describeEvent(event, nameOf)).toEqual([
+      "applied AI suggestions",
+      "set the affected service",
+      "changed priority from Medium to High",
+      "changed category from none to Email",
+    ]);
+  });
+
   it("copes with unexpected change data", () => {
     const event = makeEvent({ action: "ticket.status_changed", changes: { status: "weird" } });
     expect(describeEvent(event, nameOf)).toEqual(["changed the status"]);

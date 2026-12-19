@@ -16,6 +16,7 @@ EXPECTED = {
         Permission.AUDIT_READ,
         Permission.AI_READ,
         Permission.AI_REQUEST,
+        Permission.AI_APPLY,
     },
     OrgRole.SUPPORT_AGENT: {
         Permission.ORGANIZATION_READ,
@@ -26,6 +27,7 @@ EXPECTED = {
         Permission.COMMENT_INTERNAL,
         Permission.AI_READ,
         Permission.AI_REQUEST,
+        Permission.AI_APPLY,
     },
     OrgRole.EMPLOYEE: {Permission.ORGANIZATION_READ, Permission.TICKET_CREATE},
 }

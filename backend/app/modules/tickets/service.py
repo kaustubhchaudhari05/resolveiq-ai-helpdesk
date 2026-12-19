@@ -3,6 +3,7 @@ enforce visibility, field permissions and the status workflow inside one
 organization. A ticket the viewer may not see is "not found"."""
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -279,9 +280,18 @@ async def get_ticket(session: AsyncSession, viewer: Viewer, number: int) -> Tick
 
 
 async def update_ticket(
-    session: AsyncSession, viewer: Viewer, number: int, changes: TicketChanges
+    session: AsyncSession,
+    viewer: Viewer,
+    number: int,
+    changes: TicketChanges,
+    *,
+    fields_action: AuditAction = AuditAction.TICKET_UPDATED,
+    audit_details: Mapping[str, object] | None = None,
 ) -> TicketView:
-    """Apply a PATCH as one change, under a lock on the ticket row."""
+    """Apply a PATCH as one change, under a lock on the ticket row.
+
+    Field changes are audited as `fields_action` (with `audit_details` added), so
+    a change that came from an AI suggestion is recorded as such."""
     ticket = await _visible_ticket(session, viewer, number, for_update=True)
     actor = viewer.actor_for(ticket)
 
@@ -321,7 +331,7 @@ async def update_ticket(
 
     updated = _field_changes(ticket, changes)
     if updated:
-        _record(session, viewer, ticket, AuditAction.TICKET_UPDATED, updated)
+        _record(session, viewer, ticket, fields_action, {**(audit_details or {}), **updated})
     if assignee_id != ticket.assignee_id:
         _record(
             session,

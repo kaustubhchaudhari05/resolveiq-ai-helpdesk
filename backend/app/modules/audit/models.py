@@ -16,6 +16,8 @@ class AuditAction(StrEnum):
     TICKET_UPDATED = "ticket.updated"
     TICKET_ASSIGNEE_CHANGED = "ticket.assignee_changed"
     TICKET_STATUS_CHANGED = "ticket.status_changed"
+    # Fields changed by applying an AI analysis (instead of ticket.updated).
+    TICKET_AI_SUGGESTION_APPLIED = "ticket.ai_suggestion_applied"
     ORGANIZATION_CREATED = "organization.created"
     ORGANIZATION_RENAMED = "organization.renamed"
     MEMBERSHIP_ADDED = "membership.added"

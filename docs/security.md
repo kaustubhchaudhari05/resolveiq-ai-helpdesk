@@ -76,6 +76,7 @@ never role names. The mapping is in `backend/app/core/permissions.py`.
 | `audit:read` | ✓ | | |
 | `ai:read` | ✓ | ✓ | |
 | `ai:request` | ✓ | ✓ | |
+| `ai:apply` | ✓ | ✓ | |
 
 A missing permission returns `403 FORBIDDEN`. Creating an organization is a
 platform action that requires `SUPER_ADMIN`.
@@ -120,6 +121,7 @@ have `comment:internal`.
 | `PATCH /tickets/{number}` | Changes fields, assignee and status in one go, with the ticket row locked. `category`, `affectedService`, `priority` and `assigneeId` need `ticket:manage`. The requester may change `title`/`description` only while the ticket is OPEN (`409 TICKET_NOT_EDITABLE`). A CLOSED ticket only accepts a status request, which is rejected. The assignee must be a member of this organization with `ticket:manage` (`422 INVALID_ASSIGNEE`). A ticket left IN_PROGRESS must have an assignee (`409 ASSIGNEE_REQUIRED`). |
 | `GET /tickets/{number}/comments` | Accepts `page` and `pageSize`. Oldest first. |
 | `GET`/`POST /tickets/{number}/ai-analysis` | Staff only (`ai:read` / `ai:request`); employees get `403` even on their own ticket. The ticket is looked up within the caller's organization (`404 TICKET_NOT_FOUND` otherwise). The worker loads an analysis's ticket by id *and* organization, and a composite foreign key keeps each analysis in its ticket's organization. See [ai-and-rag.md](ai-and-rag.md#ticket-analysis). |
+| `POST /tickets/{number}/ai-analysis/{analysisId}/apply` | Needs `ai:apply` (staff). The analysis must belong to this ticket (`404` for another ticket's or organization's id), be the newest and SUCCEEDED (`409`). Only category, affected service and priority can be applied, through the normal ticket update and its row lock; audited as `ticket.ai_suggestion_applied`. |
 | `POST /tickets/{number}/comments` `{body, isInternal?}` | `isInternal` needs `comment:internal` (`403`). A CLOSED ticket returns `409 TICKET_CLOSED`. A public reply by the requester to a WAITING_FOR_EMPLOYEE ticket moves it to IN_PROGRESS, or to OPEN if it is unassigned. |
 
 **In the browser.** The frontend hides controls a role can't use: staff
@@ -178,6 +180,7 @@ failed change leaves no event.
 | `ticket.updated` | `priority` / `category` from → to; title, description and affected service only as `{"changed": true}` |
 | `ticket.assignee_changed` | `assigneeId` from → to |
 | `ticket.status_changed` | `status` from → to, including the automatic move when a requester replies |
+| `ticket.ai_suggestion_applied` | `analysisId`, and `priority` / `category` from → to and affected service as `{"changed": true}` (only fields that changed) |
 
 - **Contents of each event:** the actor, the target (`ticket`, `membership` or
   `organization` plus its id), and the request id that links it to the
@@ -185,6 +188,9 @@ failed change leaves no event.
 - **No ticket text:** ticket text is confidential and never goes into the log.
 - **No empty events:** a request that changes nothing writes no event.
 - **Insert-only:** a database trigger rejects any `UPDATE` of `audit_events`.
+  (Only the downgrade of migration 0006 relabels `ticket.ai_suggestion_applied`
+  events as `ticket.updated`, with the trigger off inside that migration's
+  transaction, so no events are lost.)
   `DELETE` stays possible so that deleting an organization removes its events
   too (retention).
 

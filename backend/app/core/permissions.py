@@ -32,6 +32,8 @@ class Permission(StrEnum):
     AI_READ = "ai:read"
     # Ask for a new AI analysis of a ticket.
     AI_REQUEST = "ai:request"
+    # Apply an AI analysis's suggestions to the ticket (audited).
+    AI_APPLY = "ai:apply"
 
 
 ROLE_PERMISSIONS: dict[OrgRole, frozenset[Permission]] = {
@@ -46,6 +48,7 @@ ROLE_PERMISSIONS: dict[OrgRole, frozenset[Permission]] = {
             Permission.COMMENT_INTERNAL,
             Permission.AI_READ,
             Permission.AI_REQUEST,
+            Permission.AI_APPLY,
         }
     ),
     OrgRole.EMPLOYEE: frozenset({Permission.ORGANIZATION_READ, Permission.TICKET_CREATE}),

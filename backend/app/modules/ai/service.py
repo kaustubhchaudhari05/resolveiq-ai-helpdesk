@@ -9,15 +9,18 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import AppError, ConflictError, NotFoundError
 from app.infrastructure.database import Database
 from app.infrastructure.llm import LlmClient, LlmError, StructuredRequest, StructuredResult
 from app.modules.ai.analysis import TicketAnalysisOutput, analysis_request
 from app.modules.ai.models import AnalysisErrorCode, AnalysisStatus, TicketAiAnalysis
 from app.modules.ai.repository import AnalysisRepository
+from app.modules.audit.models import AuditAction
+from app.modules.tickets import service as tickets
 from app.modules.tickets.enums import TicketStatus
 from app.modules.tickets.models import Ticket
 from app.modules.tickets.repository import TicketRepository
@@ -128,6 +131,85 @@ def _fail(analysis: TicketAiAnalysis, code: str, now: datetime) -> None:
     analysis.status = AnalysisStatus.FAILED
     analysis.error_code = code
     analysis.completed_at = now
+
+
+# --- applying suggestions ---------------------------------------------------------
+
+
+class SuggestionField(StrEnum):
+    """Suggestions staff may copy onto the ticket (attribute names on both rows)."""
+
+    CATEGORY = "category"
+    AFFECTED_SERVICE = "affected_service"
+    PRIORITY = "priority"
+
+
+_API_NAMES = {
+    SuggestionField.CATEGORY: "category",
+    SuggestionField.AFFECTED_SERVICE: "affectedService",
+    SuggestionField.PRIORITY: "priority",
+}
+
+
+async def apply_suggestions(
+    session: AsyncSession,
+    viewer: tickets.Viewer,
+    number: int,
+    analysis_id: uuid.UUID,
+    fields: frozenset[SuggestionField],
+) -> tickets.TicketView:
+    """Copy the chosen suggestions of the ticket's newest successful analysis onto
+    the ticket, through the normal ticket update (same lock, checks and audit, but
+    recorded as ticket.ai_suggestion_applied). Unchanged fields are skipped; if
+    nothing changes, no event is written."""
+    ticket = await TicketRepository(session).get_by_number(
+        viewer.organization_id, number, for_update=True
+    )
+    if ticket is None:
+        raise NotFoundError("Ticket not found.", code="TICKET_NOT_FOUND")
+    repository = AnalysisRepository(session)
+    analysis = await repository.get(analysis_id)
+    if analysis is None or analysis.ticket_id != ticket.id:
+        raise NotFoundError("This ticket has no such AI analysis.", code="AI_ANALYSIS_NOT_FOUND")
+    if analysis.status is not AnalysisStatus.SUCCEEDED:
+        raise ConflictError("AI_ANALYSIS_NOT_READY", "This AI analysis has no suggestions.")
+    latest = await repository.latest(ticket.id)
+    if latest is None or latest.id != analysis.id:
+        raise ConflictError("AI_ANALYSIS_OUTDATED", "A newer AI analysis of this ticket exists.")
+    if ticket.status is TicketStatus.CLOSED:
+        raise ConflictError("TICKET_CLOSED", "This ticket is closed.")
+    empty = [f for f in SuggestionField if f in fields and getattr(analysis, f.value) is None]
+    if empty:
+        raise AppError(
+            422,
+            "VALIDATION_ERROR",
+            "The request is invalid.",
+            {
+                "fields": [
+                    {"field": "fields", "message": f"No suggestion for {_API_NAMES[f]}."}
+                    for f in empty
+                ]
+            },
+        )
+    differing = frozenset(
+        f.value for f in fields if getattr(analysis, f.value) != getattr(ticket, f.value)
+    )
+    if not differing:
+        return await tickets.get_ticket(session, viewer, number)
+    changes = tickets.TicketChanges(
+        fields=differing,
+        category=analysis.category,
+        affected_service=analysis.affected_service,
+        priority=analysis.priority,
+    )
+    return await tickets.update_ticket(
+        session,
+        viewer,
+        number,
+        changes,
+        fields_action=AuditAction.TICKET_AI_SUGGESTION_APPLIED,
+        audit_details={"analysisId": str(analysis.id)},
+    )
 
 
 # --- worker --------------------------------------------------------------------------
