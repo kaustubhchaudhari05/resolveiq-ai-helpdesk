@@ -1,4 +1,5 @@
 import asyncio
+import uuid
 from collections.abc import Iterator
 
 import httpx
@@ -8,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings, load_settings
 from app.core.security import TokenValidator
+from app.infrastructure.tasks import QueueUnavailableError
 from app.main import create_app
 from tests.auth_helpers import TEST_AUDIENCE, TEST_ISSUER, make_validator
 
@@ -48,11 +50,29 @@ class FakeDependency:
         self.closed = True
 
 
+class RecordingQueue:
+    """Stands in for the Celery queue: records jobs instead of publishing them."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.jobs: list[tuple[uuid.UUID, str | None]] = []
+        self.closed = False
+
+    def enqueue(self, analysis_id: uuid.UUID, *, request_id: str | None = None) -> None:
+        if self.fail:
+            raise QueueUnavailableError("ConnectionError")
+        self.jobs.append((analysis_id, request_id))
+
+    def close(self) -> None:
+        self.closed = True
+
+
 def make_app(
     *,
     database: FakeDependency | None = None,
     redis: FakeDependency | None = None,
     token_validator: TokenValidator | None = None,
+    analysis_queue: RecordingQueue | None = None,
     **settings_overrides: object,
 ) -> FastAPI:
     return create_app(
@@ -60,6 +80,7 @@ def make_app(
         database=database or FakeDependency(),
         redis=redis or FakeDependency(),
         token_validator=token_validator or make_validator(),
+        analysis_queue=analysis_queue or RecordingQueue(),
     )
 
 
@@ -91,6 +112,7 @@ def app(settings: Settings) -> FastAPI:
         database=FakeDependency(),
         redis=FakeDependency(),
         token_validator=make_validator(),
+        analysis_queue=RecordingQueue(),
     )
 
 

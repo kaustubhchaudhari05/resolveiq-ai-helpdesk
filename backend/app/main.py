@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.dependencies.tenancy import ORGANIZATION_HEADER
 from app.api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
-from app.api.routes import audit, health, me, organizations, tickets
+from app.api.routes import ai, audit, health, me, organizations, tickets
 from app.core.config import Settings, load_settings
 from app.core.errors import register_error_handlers
 from app.core.health import Dependency
@@ -21,6 +21,8 @@ from app.core.security import TokenValidator
 from app.infrastructure.database import Database
 from app.infrastructure.keycloak import JwksClient
 from app.infrastructure.redis import RedisClient
+from app.infrastructure.tasks.celery_app import CeleryAnalysisQueue, create_celery
+from app.modules.ai.queue import AnalysisQueue
 
 API_PREFIX = "/api/v1"
 
@@ -33,16 +35,20 @@ def create_app(
     database: Dependency | None = None,
     redis: Dependency | None = None,
     token_validator: TokenValidator | None = None,
+    analysis_queue: AnalysisQueue | None = None,
 ) -> FastAPI:
-    """Build the app. `database`, `redis` and `token_validator` default to real clients
-    created from settings; tests pass fakes. Resources are opened at startup and closed
-    at shutdown."""
+    """Build the app. `database`, `redis`, `token_validator` and `analysis_queue`
+    default to real clients created from settings; tests pass fakes. Resources are
+    opened at startup and closed at shutdown."""
     settings = settings or load_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.database = database or Database(settings.database_url.get_secret_value())
         app.state.redis = redis or RedisClient(settings.redis_url.get_secret_value())
+        app.state.analysis_queue = analysis_queue or CeleryAnalysisQueue(
+            create_celery(settings.redis_url.get_secret_value())
+        )
         jwks_client = None
         if token_validator is None:
             jwks_client = JwksClient(settings.jwks_url)
@@ -56,6 +62,7 @@ def create_app(
         finally:
             await app.state.database.close()
             await app.state.redis.close()
+            app.state.analysis_queue.close()
             if jwks_client is not None:
                 await jwks_client.aclose()
 
@@ -75,6 +82,7 @@ def create_app(
     app.include_router(organizations.router, prefix=API_PREFIX)
     app.include_router(tickets.router, prefix=API_PREFIX)
     app.include_router(audit.router, prefix=API_PREFIX)
+    app.include_router(ai.router, prefix=API_PREFIX)
 
     # Middleware added last runs first: RequestContextMiddleware is outermost.
     app.add_middleware(

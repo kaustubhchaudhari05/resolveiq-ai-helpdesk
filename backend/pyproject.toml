@@ -15,6 +15,7 @@ dependencies = [
     "httpx==0.29.0",
     "pyjwt[crypto]==2.15.1",
     "cryptography==50.0.2",
+    "celery==5.7.0",
 ]
 
 [project.optional-dependencies]
@@ -58,5 +59,5 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["asyncpg.*"]
+module = ["asyncpg.*", "celery.*", "kombu.*"]
 ignore_missing_imports = true

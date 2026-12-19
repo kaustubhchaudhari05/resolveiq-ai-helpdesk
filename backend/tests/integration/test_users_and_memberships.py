@@ -22,7 +22,7 @@ from app.modules.organizations.service import change_member_role
 from app.modules.users.models import User
 from app.modules.users.service import sync_user
 from tests.auth_helpers import make_token, make_validator
-from tests.conftest import FakeDependency, make_settings
+from tests.conftest import FakeDependency, RecordingQueue, make_settings
 from tests.integration.conftest import alembic_config
 
 pytestmark = pytest.mark.integration
@@ -190,6 +190,7 @@ def make_client(url: str) -> TestClient:
         make_settings(database_url=url),
         redis=FakeDependency(),
         token_validator=make_validator(),
+        analysis_queue=RecordingQueue(),
     )
     return TestClient(app)
 

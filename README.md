@@ -43,6 +43,15 @@ npm install
 npm run dev
 ```
 
+In a third terminal (optional; runs AI ticket analysis in the background):
+
+```bash
+# 4. Worker
+cd backend
+source .venv/Scripts/activate
+celery -A app.worker:celery_app worker --pool solo --loglevel INFO
+```
+
 Open http://localhost:5173. The header badge should say **API online**.
 API docs: http://localhost:8001/api/v1/docs.
 
@@ -93,6 +102,7 @@ FastAPI app in `backend/`. With the venv active (`source .venv/Scripts/activate`
 
 ```bash
 uvicorn app.main:create_server_app --factory --reload --port 8001   # run
+celery -A app.worker:celery_app worker --pool solo --loglevel INFO  # background jobs
 pytest                       # all tests
 pytest -m "not integration"  # unit tests only
 ruff check .                 # lint
@@ -245,8 +255,9 @@ backend/
   app/
     api/             routes, dependencies (auth, DB session), middleware
     core/            config, logging, errors, health, security, permissions
-    infrastructure/  database, Redis, Keycloak (JWKS) and LLM (fake, Ollama) adapters
-    modules/         domain modules: models, repositories, services
+    infrastructure/  database, Redis, Keycloak (JWKS), LLM (fake, Ollama), Celery
+    modules/         domain modules: models, repositories, services (ai: ticket analysis)
+    jobs.py          background jobs (Celery tasks); worker.py is the worker entry point
   alembic/           migrations
   tests/             unit tests; tests/integration needs Docker services
 frontend/

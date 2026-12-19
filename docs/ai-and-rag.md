@@ -103,6 +103,54 @@ Each call logs one line, `llm call completed`, with `operation`, `provider`,
 `requestId` and `errorCode`. Instructions, ticket text and model output are
 never logged.
 
+## Ticket analysis
+
+Each new ticket gets an AI analysis: a suggested category, affected service,
+priority (with a one-sentence reason) and a short summary for support staff.
+The suggestions are stored in `ticket_ai_analyses`; the ticket's own fields do
+not change (applying a suggestion is a separate, audited staff action).
+
+```text
+POST /tickets ──► ticket + analysis (PENDING), one transaction
+                     │ after commit
+                     ▼
+                Celery queue (Redis) ──► worker: run_analysis
+                                          1. lock row, PENDING → RUNNING, read ticket
+                                          2. LLM call (no transaction open)
+                                          3. lock row, RUNNING → SUCCEEDED / FAILED
+```
+
+- **Worker:** run it from `backend/` with the venv active:
+  `celery -A app.worker:celery_app worker --pool solo --loglevel INFO`
+  (`--pool solo` because Celery's default pool does not support Windows). It uses
+  the same `backend/.env` as the API. Without a worker, analyses stay `PENDING`.
+- **What the model sees:** only the ticket's title, description and reported
+  affected service, inside `<ticket>` tags (tags in the ticket text are
+  neutralised). No names, emails or comments. Instructions and schema:
+  `app/modules/ai/analysis.py`.
+- **Staff only:** `GET /tickets/{number}/ai-analysis` (latest analysis) needs
+  `ai:read`; `POST` (request a new one, 202) needs `ai:request`. Both belong to
+  ORG_ADMIN and SUPPORT_AGENT. Employees never see analyses.
+- **One at a time:** at most one `PENDING`/`RUNNING` analysis per ticket
+  (`409 AI_ANALYSIS_IN_PROGRESS`; a partial unique index backs this up). One
+  older than 15 minutes counts as lost (`AI_ANALYSIS_ABANDONED`) and is replaced.
+- **Failures are stored, not raised:** the LLM error codes above, plus
+  `AI_QUEUE_UNAVAILABLE` (Redis down: the ticket is still created; a staff request
+  gets `503`), `TICKET_CLOSED` and `INTERNAL_ERROR`.
+- **Retries and duplicates:** the Ollama adapter retries the call. The Celery task
+  retries only database/connection errors that happen before anything changed.
+  Jobs are acknowledged after they run, so a crashed worker's job is delivered
+  again; a job whose analysis is no longer `PENDING` does nothing.
+- **Stale suggestions:** `ticketChanged` in the response is true when the ticket
+  was updated after the model read it.
+- **Fake provider:** with `AI_PROVIDER=fake` the worker stores a fixed answer
+  (category OTHER, priority MEDIUM, summary `[fake] <title>`, model
+  `fake-scripted`), so the flow works without Ollama and is obviously not real.
+
+The worker logs `ai analysis finished` with `analysisId`, `organizationId`,
+`outcome` (`succeeded`, `failed`, `skipped`, `discarded`), `errorCode` and
+`requestId` (the API request that queued it), never ticket text.
+
 ## Safety rules
 
 - Suggestions are stored separately from ticket fields. A person with the right

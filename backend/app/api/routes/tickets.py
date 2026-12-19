@@ -5,14 +5,16 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, status
 from pydantic import ConfigDict, Field, model_validator
 
+from app.api.dependencies.ai import Dispatcher
 from app.api.dependencies.database import DbSession
 from app.api.dependencies.tenancy import Tenant, TenantContext, require
 from app.api.schemas import ApiModel, UserOut
 from app.core.errors import AppError
 from app.core.permissions import Permission
+from app.modules.ai import service as ai_service
 from app.modules.audit.models import AuditAction, AuditEvent
 from app.modules.tickets import service
 from app.modules.tickets.enums import TicketCategory, TicketPriority, TicketStatus
@@ -213,8 +215,14 @@ async def create_ticket(
     body: CreateTicketRequest,
     tenant: Annotated[TenantContext, Depends(require(Permission.TICKET_CREATE))],
     session: DbSession,
+    dispatcher: Dispatcher,
+    background: BackgroundTasks,
 ) -> TicketOut:
-    """The caller becomes the requester. Only staff may set `priority`."""
+    """The caller becomes the requester. Only staff may set `priority`.
+
+    An AI analysis is recorded with the ticket and queued after the commit (as a
+    background task, after the response); if queuing fails the ticket is still
+    created and the analysis is marked FAILED."""
     view = await service.create_ticket(
         session,
         viewer_of(tenant),
@@ -224,6 +232,9 @@ async def create_ticket(
         affected_service=body.affected_service,
         priority=body.priority,
     )
+    analysis = ai_service.create_pending(session, view.ticket, requested_by_id=None)
+    await session.flush()
+    background.add_task(dispatcher.dispatch, analysis.id, request_id=tenant.request_id)
     return TicketOut.of(view)
 
 

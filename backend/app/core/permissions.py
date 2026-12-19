@@ -28,6 +28,10 @@ class Permission(StrEnum):
     COMMENT_INTERNAL = "comment:internal"
     # Read the organization's audit log.
     AUDIT_READ = "audit:read"
+    # Read AI analyses of tickets (suggestions for support staff).
+    AI_READ = "ai:read"
+    # Ask for a new AI analysis of a ticket.
+    AI_REQUEST = "ai:request"
 
 
 ROLE_PERMISSIONS: dict[OrgRole, frozenset[Permission]] = {
@@ -40,6 +44,8 @@ ROLE_PERMISSIONS: dict[OrgRole, frozenset[Permission]] = {
             Permission.TICKET_READ_ALL,
             Permission.TICKET_MANAGE,
             Permission.COMMENT_INTERNAL,
+            Permission.AI_READ,
+            Permission.AI_REQUEST,
         }
     ),
     OrgRole.EMPLOYEE: frozenset({Permission.ORGANIZATION_READ, Permission.TICKET_CREATE}),

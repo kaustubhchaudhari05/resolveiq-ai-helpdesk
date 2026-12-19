@@ -74,6 +74,8 @@ never role names. The mapping is in `backend/app/core/permissions.py`.
 | `ticket:manage` | ✓ | ✓ | |
 | `comment:internal` | ✓ | ✓ | |
 | `audit:read` | ✓ | | |
+| `ai:read` | ✓ | ✓ | |
+| `ai:request` | ✓ | ✓ | |
 
 A missing permission returns `403 FORBIDDEN`. Creating an organization is a
 platform action that requires `SUPER_ADMIN`.
@@ -117,6 +119,7 @@ have `comment:internal`.
 | `GET /tickets/{number}` | Includes `availableTransitions` for the caller. |
 | `PATCH /tickets/{number}` | Changes fields, assignee and status in one go, with the ticket row locked. `category`, `affectedService`, `priority` and `assigneeId` need `ticket:manage`. The requester may change `title`/`description` only while the ticket is OPEN (`409 TICKET_NOT_EDITABLE`). A CLOSED ticket only accepts a status request, which is rejected. The assignee must be a member of this organization with `ticket:manage` (`422 INVALID_ASSIGNEE`). A ticket left IN_PROGRESS must have an assignee (`409 ASSIGNEE_REQUIRED`). |
 | `GET /tickets/{number}/comments` | Accepts `page` and `pageSize`. Oldest first. |
+| `GET`/`POST /tickets/{number}/ai-analysis` | Staff only (`ai:read` / `ai:request`); employees get `403` even on their own ticket. The ticket is looked up within the caller's organization (`404 TICKET_NOT_FOUND` otherwise). The worker loads an analysis's ticket by id *and* organization, and a composite foreign key keeps each analysis in its ticket's organization. See [ai-and-rag.md](ai-and-rag.md#ticket-analysis). |
 | `POST /tickets/{number}/comments` `{body, isInternal?}` | `isInternal` needs `comment:internal` (`403`). A CLOSED ticket returns `409 TICKET_CLOSED`. A public reply by the requester to a WAITING_FOR_EMPLOYEE ticket moves it to IN_PROGRESS, or to OPEN if it is unassigned. |
 
 **In the browser.** The frontend hides controls a role can't use: staff

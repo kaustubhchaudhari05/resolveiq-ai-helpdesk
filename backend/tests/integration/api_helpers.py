@@ -5,7 +5,7 @@ alice adds sam (SUPPORT_AGENT) and emma (EMPLOYEE) to Acme.
 """
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 from fastapi.testclient import TestClient
@@ -13,7 +13,7 @@ from httpx import Response
 
 from app.main import create_app
 from tests.auth_helpers import make_token, make_validator
-from tests.conftest import FakeDependency, make_settings
+from tests.conftest import FakeDependency, RecordingQueue, make_settings
 
 USERS = {
     "super": "00000000-0000-0000-0000-00000000000a",
@@ -41,6 +41,8 @@ class Api:
     client: TestClient
     acme: str
     globex: str
+    # AI analysis jobs queued by the app (nothing runs them unless a test does).
+    queue: RecordingQueue = field(default_factory=RecordingQueue)
 
     def call(
         self, method: str, path: str, user: str, org: str | None = None, **kwargs: Any
@@ -60,13 +62,15 @@ class Api:
 
 def run_api(database_url: str) -> Iterator[Api]:
     """App on the (migrated) test database with the standard users and organizations."""
+    queue = RecordingQueue()
     app = create_app(
         make_settings(database_url=database_url),
         redis=FakeDependency(),
         token_validator=make_validator(),
+        analysis_queue=queue,
     )
     with TestClient(app) as client:
-        api = Api(client, "", "")
+        api = Api(client, "", "", queue)
         for name in USERS:  # users exist after their first request
             assert api.call("GET", "/me", name).status_code == 200
         for name, slug, admin in (("Acme", "acme", "alice"), ("Globex", "globex", "oscar")):
