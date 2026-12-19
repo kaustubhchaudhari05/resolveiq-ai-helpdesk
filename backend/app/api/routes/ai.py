@@ -56,7 +56,8 @@ class AnalysisOut(ApiModel):
     duration_ms: int | None
     # None: started automatically when the ticket was created.
     requested_by: UserOut | None
-    # The ticket was updated after the model read it.
+    # The ticket text the model read (title, description, affected service) was
+    # edited afterwards.
     ticket_changed: bool
     created_at: datetime
     started_at: datetime | None

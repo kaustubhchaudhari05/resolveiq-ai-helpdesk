@@ -23,7 +23,7 @@ import {
   type UserRef,
 } from "../types/ticket.ts";
 
-function isUserRef(value: unknown): value is UserRef {
+export function isUserRef(value: unknown): value is UserRef {
   return (
     isRecord(value) &&
     typeof value.id === "string" &&
@@ -51,7 +51,7 @@ function isTicketSummary(value: unknown): value is TicketSummary {
   );
 }
 
-function isTicket(value: unknown): value is Ticket {
+export function isTicket(value: unknown): value is Ticket {
   return (
     isTicketSummary(value) &&
     "description" in value &&

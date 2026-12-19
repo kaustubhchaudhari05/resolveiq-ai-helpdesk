@@ -563,3 +563,40 @@ a.button {
   color: var(--color-muted);
   font-size: 0.875rem;
 }
+
+/* --- AI suggestions ------------------------------------------------------ */
+
+/* Dashed border and tint: AI output must never look like confirmed data. */
+.ai-panel {
+  margin: 1.5rem 0;
+  padding: 1rem;
+  border: 2px dashed var(--color-accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-accent) 6%, var(--color-surface));
+}
+
+.ai-panel__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.ai-panel__header h3 {
+  margin: 0;
+}
+
+.badge--ai {
+  background: var(--color-accent);
+  color: var(--color-surface);
+}
+
+.ai-table {
+  margin: 0.5rem 0 1rem;
+}
+
+.ai-reason {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}

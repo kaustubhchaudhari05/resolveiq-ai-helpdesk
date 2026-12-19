@@ -141,11 +141,25 @@ POST /tickets ──► ticket + analysis (PENDING), one transaction
   retries only database/connection errors that happen before anything changed.
   Jobs are acknowledged after they run, so a crashed worker's job is delivered
   again; a job whose analysis is no longer `PENDING` does nothing.
-- **Stale suggestions:** `ticketChanged` in the response is true when the ticket
-  was updated after the model read it.
+- **Stale suggestions:** `ticketChanged` in the response is true when the text the
+  model read (title, description or affected service) was edited by hand after
+  the analysis started (a `ticket.updated` audit event with one of those keys).
+  Status changes, staff field changes and applied suggestions do not count.
 - **Fake provider:** with `AI_PROVIDER=fake` the worker stores a fixed answer
   (category OTHER, priority MEDIUM, summary `[fake] <title>`, model
   `fake-scripted`), so the flow works without Ollama and is obviously not real.
+
+### In the browser
+
+Staff see an **AI suggestions** panel on the ticket page (employees never do).
+It is drawn with a dashed border and an "AI-generated · check before applying"
+label, so it cannot be mistaken for confirmed ticket data. It shows the model,
+the summary, and a table of current vs. suggested category, affected service and
+priority (with the reason for the priority). Suggestions that differ start
+ticked; staff untick what they disagree with and press **Apply selected**. While
+an analysis is pending or running the panel checks every 3 s for the first
+minute, then every 10 s, and stops when it finishes. Failures are shown in plain
+words with **Try again**; on a closed ticket the panel is read-only.
 
 ### Applying suggestions
 

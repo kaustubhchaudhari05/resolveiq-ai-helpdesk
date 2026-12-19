@@ -228,7 +228,7 @@ Pages (React Router, real URLs, so reload, back and links work):
 | `/` | Current organization and your role |
 | `/tickets` | Ticket list; filters, sort and page are kept in the URL (`?status=OPEN&page=2`) |
 | `/tickets/new` | Create a ticket |
-| `/tickets/:number` | Ticket detail: status buttons, staff fields, comments, history |
+| `/tickets/:number` | Ticket detail: status buttons, AI suggestions (staff), staff fields, comments, history |
 
 - Status buttons come from the ticket's `availableTransitions`, so the workflow
   rules live only in the backend.
@@ -237,6 +237,8 @@ Pages (React Router, real URLs, so reload, back and links work):
 - Switching organization on a ticket page goes back to `/tickets`: ticket
   numbers belong to one organization.
 - Ticket and comment text is rendered as plain text, never as HTML.
+- AI suggestions need the worker (see Quick start step 4); see
+  [docs/ai-and-rag.md](docs/ai-and-rag.md#in-the-browser).
 - After a fresh sign-in you land on `/`; a reload keeps the current page.
 
 Try it: start Keycloak, the backend on 8001 and `npm run dev`, open

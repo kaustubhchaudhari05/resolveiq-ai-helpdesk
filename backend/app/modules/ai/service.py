@@ -20,6 +20,7 @@ from app.modules.ai.analysis import TicketAnalysisOutput, analysis_request
 from app.modules.ai.models import AnalysisErrorCode, AnalysisStatus, TicketAiAnalysis
 from app.modules.ai.repository import AnalysisRepository
 from app.modules.audit.models import AuditAction
+from app.modules.audit.queries import ticket_text_edited_since
 from app.modules.tickets import service as tickets
 from app.modules.tickets.enums import TicketStatus
 from app.modules.tickets.models import Ticket
@@ -41,7 +42,8 @@ def _now() -> datetime:
 class AnalysisView:
     analysis: TicketAiAnalysis
     users: UserDirectory
-    # The ticket was updated after the model read it.
+    # The ticket text the model read (title, description, affected service) was
+    # edited afterwards.
     ticket_changed: bool
 
 
@@ -54,8 +56,10 @@ async def _ticket(session: AsyncSession, organization_id: uuid.UUID, number: int
 
 async def _view(session: AsyncSession, ticket: Ticket, analysis: TicketAiAnalysis) -> AnalysisView:
     users = await UserRepository(session).directory([analysis.requested_by_id])
-    changed = (
-        analysis.ticket_updated_at is not None and ticket.updated_at > analysis.ticket_updated_at
+    # The text the model read was edited afterwards (status changes and applied
+    # suggestions do not make the analysis stale).
+    changed = analysis.started_at is not None and await ticket_text_edited_since(
+        session, ticket.organization_id, ticket.id, analysis.started_at
     )
     return AnalysisView(analysis, users, changed)
 

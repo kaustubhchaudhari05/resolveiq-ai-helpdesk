@@ -35,6 +35,12 @@ vi.mock("../../services/ticketService.ts", async (importOriginal) => ({
   getTicketHistory: vi.fn(),
 }));
 vi.mock("../../services/memberService.ts", () => ({ listAllMembers: vi.fn() }));
+// The AI panel has its own tests; here the ticket simply has no analysis.
+vi.mock("../../services/aiService.ts", () => ({
+  getTicketAnalysis: vi.fn(() => Promise.resolve(null)),
+  requestTicketAnalysis: vi.fn(),
+  applySuggestions: vi.fn(),
+}));
 
 beforeEach(() => {
   vi.mocked(getTicket).mockResolvedValue(makeTicket());

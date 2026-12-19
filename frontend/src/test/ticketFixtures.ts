@@ -1,3 +1,4 @@
+import type { TicketAnalysis } from "../types/ai.ts";
 import type { Member, Page, Ticket, TicketComment, TicketEvent, UserRef } from "../types/ticket.ts";
 
 export const ORG_ID = "11111111-1111-1111-1111-111111111111";
@@ -61,3 +62,28 @@ export const MEMBERS: Member[] = [
   { membershipId: "m2", userId: SAM_ID, username: "sam.agent", email: null, role: "SUPPORT_AGENT" },
   { membershipId: "m3", userId: EMMA_ID, username: "emma.employee", email: null, role: "EMPLOYEE" },
 ];
+
+export const ANALYSIS_ID = "dddddddd-0000-0000-0000-000000000001";
+
+/** A finished analysis of makeTicket(): category matches, service and priority differ. */
+export function makeAnalysis(overrides: Partial<TicketAnalysis> = {}): TicketAnalysis {
+  return {
+    id: ANALYSIS_ID,
+    status: "SUCCEEDED",
+    category: "NETWORK",
+    affectedService: "VPN gateway",
+    priority: "HIGH",
+    priorityReason: "Several people lose the VPN every hour.",
+    summary: "The VPN disconnects every hour with error 809.",
+    errorCode: null,
+    provider: "ollama",
+    model: "qwen3.5:4b-q4_K_M",
+    durationMs: 18000,
+    requestedBy: null,
+    ticketChanged: false,
+    createdAt: "2026-12-18T09:00:01Z",
+    startedAt: "2026-12-18T09:00:02Z",
+    completedAt: "2026-12-18T09:00:20Z",
+    ...overrides,
+  };
+}

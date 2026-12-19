@@ -3,7 +3,9 @@ one ticket (anyone who can see the ticket)."""
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.audit.models import AuditAction, AuditEvent, AuditTargetType
@@ -61,6 +63,30 @@ async def ticket_history(
         limit=limit,
     )
     return EventPage(events, total, await _users(session, events))
+
+
+async def ticket_text_edited_since(
+    session: AsyncSession, organization_id: uuid.UUID, ticket_id: uuid.UUID, since: datetime
+) -> bool:
+    """Whether someone edited the ticket's title, description or affected service
+    (a manual `ticket.updated`) after `since`. Status changes and applied AI
+    suggestions do not count."""
+    changes = AuditEvent.changes
+    query = select(
+        exists().where(
+            AuditEvent.organization_id == organization_id,
+            AuditEvent.target_type == AuditTargetType.TICKET,
+            AuditEvent.target_id == ticket_id,
+            AuditEvent.action == AuditAction.TICKET_UPDATED,
+            AuditEvent.created_at > since,
+            or_(
+                changes.has_key("title"),
+                changes.has_key("description"),
+                changes.has_key("affectedService"),
+            ),
+        )
+    )
+    return bool(await session.scalar(query))
 
 
 async def _users(session: AsyncSession, events: list[AuditEvent]) -> UserDirectory:

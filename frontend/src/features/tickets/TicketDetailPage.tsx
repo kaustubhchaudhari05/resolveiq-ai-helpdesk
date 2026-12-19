@@ -8,6 +8,7 @@ import { getTicket } from "../../services/ticketService.ts";
 import type { Member, Ticket } from "../../types/ticket.ts";
 import type { NameLookup } from "./history.ts";
 import { CATEGORY_LABELS, formatDateTime, userLabel } from "./labels.ts";
+import { TicketAiPanel } from "./TicketAiPanel.tsx";
 import { PriorityBadge, StatusBadge } from "./TicketBadges.tsx";
 import { TicketComments } from "./TicketComments.tsx";
 import { TicketFieldsEditor } from "./TicketFieldsEditor.tsx";
@@ -167,6 +168,9 @@ function TicketView({
       </dl>
 
       <TicketStatusActions ticket={ticket} onUpdated={handleUpdated} />
+
+      {/* Staff only, for convenience: the API enforces ai:read itself. */}
+      {isStaff && <TicketAiPanel ticket={ticket} onUpdated={handleUpdated} />}
 
       {isStaff && ticket.status !== "CLOSED" && (
         // Remount after every change so the form starts from the saved values.

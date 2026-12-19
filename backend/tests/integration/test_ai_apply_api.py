@@ -367,3 +367,50 @@ def test_downgrade_keeps_applied_events_as_updates(api: Api, migrated_database_u
         command.upgrade(config, "head")
 
     assert rows == [("ticket.updated", str(analysis_id))]
+
+
+# --- staleness ---------------------------------------------------------------------
+
+
+def changed_flag(api: Api, number: int) -> bool:
+    response = api.call("GET", f"/tickets/{number}/ai-analysis", "sam", api.acme)
+    return bool(response.json()["ticketChanged"])
+
+
+def test_applying_suggestions_does_not_make_the_analysis_stale(
+    api: Api, migrated_database_url: str
+) -> None:
+    number, analysis_id = succeed(api, migrated_database_url)
+
+    apply(api, number, analysis_id)
+
+    assert changed_flag(api, number) is False
+
+
+def test_status_and_staff_field_changes_do_not_make_it_stale(
+    api: Api, migrated_database_url: str
+) -> None:
+    number, _ = succeed(api, migrated_database_url)
+
+    api.call("PATCH", f"/tickets/{number}", "sam", api.acme, json={"priority": "LOW"})
+    api.call("PATCH", f"/tickets/{number}", "emma", api.acme, json={"status": "CLOSED"})
+
+    assert changed_flag(api, number) is False
+
+
+@pytest.mark.parametrize(
+    ("user", "change"),
+    [
+        ("emma", {"title": "Outlook still asks"}),
+        ("emma", {"description": "Also on my phone now."}),
+        ("sam", {"affectedService": "Exchange"}),
+    ],
+)
+def test_editing_what_the_model_read_makes_it_stale(
+    api: Api, migrated_database_url: str, user: str, change: dict[str, str]
+) -> None:
+    number, _ = succeed(api, migrated_database_url)
+
+    api.call("PATCH", f"/tickets/{number}", user, api.acme, json=change)
+
+    assert changed_flag(api, number) is True
