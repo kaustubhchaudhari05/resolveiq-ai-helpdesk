@@ -54,7 +54,7 @@ files are git-ignored and must never be committed.
 | File | Used by | Contents |
 |---|---|---|
 | `.env` (root) | Docker Compose | Postgres user/password/database, Keycloak admin and dev-user password, host ports |
-| `backend/.env` | FastAPI, Alembic | `DATABASE_URL`, `REDIS_URL`, `OIDC_*`, CORS, log level |
+| `backend/.env` | FastAPI, Alembic | `DATABASE_URL`, `REDIS_URL`, `OIDC_*`, `AI_*`, CORS, log level |
 | `frontend/.env` | Vite dev server (optional) | `API_PROXY_TARGET` |
 
 Environment variables set in the shell override values from `.env` files.
@@ -69,6 +69,16 @@ development only.
 | PostgreSQL 18 + pgvector | 5434 | database and user from root `.env` |
 | Redis 8 | 6380 | |
 | Keycloak 26 | 8180 | realm `resolveiq` imported on first start; admin console: http://localhost:8180/admin/ |
+| Ollama (optional) | 11434 | local open-source LLM; start with `docker compose up -d ollama` |
+
+AI features are optional. By default the backend uses scripted answers
+(`AI_PROVIDER=fake`). To use the local model (Qwen3.5 4B, free, runs on the CPU),
+see [docs/ai-and-rag.md](docs/ai-and-rag.md):
+
+```bash
+docker compose up -d ollama
+docker compose exec ollama ollama pull qwen3.5:4b-q4_K_M   # 3.3 GB, once
+```
 
 Keycloak realm, clients, roles, and dev users: see
 [docs/keycloak-setup.md](docs/keycloak-setup.md).
@@ -230,12 +240,12 @@ organizations until `super.admin` creates one or an `ORG_ADMIN` adds them.
 docker-compose.yml   local PostgreSQL + pgvector, Redis, Keycloak
 keycloak/            dev realm definition (imported on first start)
 docs/                setup and design documents
-scripts/             dev helpers (test database, Keycloak login check)
+scripts/             dev helpers (test database, Keycloak login check, LLM check)
 backend/
   app/
     api/             routes, dependencies (auth, DB session), middleware
     core/            config, logging, errors, health, security, permissions
-    infrastructure/  database, Redis and Keycloak (JWKS) adapters
+    infrastructure/  database, Redis, Keycloak (JWKS) and LLM (fake, Ollama) adapters
     modules/         domain modules: models, repositories, services
   alembic/           migrations
   tests/             unit tests; tests/integration needs Docker services

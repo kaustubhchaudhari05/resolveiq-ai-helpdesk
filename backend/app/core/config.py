@@ -20,6 +20,13 @@ class LogLevel(StrEnum):
     ERROR = "ERROR"
 
 
+class AiProvider(StrEnum):
+    # Scripted, deterministic answers: tests and running without a model.
+    FAKE = "fake"
+    # A local open-source model served by Ollama (docker compose service "ollama").
+    OLLAMA = "ollama"
+
+
 class ConfigError(Exception):
     """Raised at startup when the configuration is invalid. Lists every problem."""
 
@@ -47,6 +54,18 @@ class Settings(BaseSettings):
     oidc_audience: str = Field(default="resolveiq-api", min_length=1)
     # Where to download signing keys; defaults to the issuer's Keycloak certs endpoint.
     oidc_jwks_url: str | None = None
+    # AI assistance. Core ticket workflows never depend on it.
+    ai_provider: AiProvider = AiProvider.FAKE
+    # Model name as the provider knows it, e.g. qwen3.5:4b-q4_K_M for Ollama.
+    ai_model: str | None = Field(default=None, min_length=1, max_length=200)
+    # Per attempt; small local models on a CPU can need a minute for a summary.
+    ai_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
+    ai_max_output_tokens: int = Field(default=1024, ge=16, le=16_384)
+    # Longer input is refused (LLM_INPUT_TOO_LARGE), never silently cut.
+    ai_max_input_chars: int = Field(default=20_000, ge=100, le=500_000)
+    # Extra attempts after a timeout, overload or connection failure.
+    ai_max_retries: int = Field(default=2, ge=0, le=5)
+    ollama_base_url: str = "http://127.0.0.1:11434"
 
     @field_validator("database_url")
     @classmethod
@@ -62,7 +81,14 @@ class Settings(BaseSettings):
             raise ValueError("must start with redis:// or rediss://")
         return value
 
-    @field_validator("oidc_issuer", "oidc_jwks_url", mode="before")
+    @field_validator("ai_model", mode="before")
+    @classmethod
+    def _blank_model_is_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @field_validator("oidc_issuer", "oidc_jwks_url", "ollama_base_url", mode="before")
     @classmethod
     def _normalise_url(cls, value: object) -> object:
         if isinstance(value, str):
@@ -70,12 +96,18 @@ class Settings(BaseSettings):
             return value or None
         return value
 
-    @field_validator("oidc_issuer", "oidc_jwks_url")
+    @field_validator("oidc_issuer", "oidc_jwks_url", "ollama_base_url")
     @classmethod
     def _check_http_url(cls, value: str | None) -> str | None:
         if value is not None and not value.startswith(("http://", "https://")):
             raise ValueError("must start with http:// or https://")
         return value
+
+    @model_validator(mode="after")
+    def _require_model_for_real_provider(self) -> "Settings":
+        if self.ai_provider is not AiProvider.FAKE and self.ai_model is None:
+            raise ValueError(f"AI_MODEL is required when AI_PROVIDER={self.ai_provider.value}")
+        return self
 
     @model_validator(mode="after")
     def _require_https_in_production(self) -> "Settings":

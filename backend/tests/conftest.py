@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Iterator
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -60,6 +61,22 @@ def make_app(
         redis=redis or FakeDependency(),
         token_validator=token_validator or make_validator(),
     )
+
+
+class NetworkDisabledError(RuntimeError):
+    """A test tried to reach a real server over HTTP."""
+
+
+@pytest.fixture(autouse=True)
+def _block_real_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may call a real LLM, Keycloak or website: httpx's network transports
+    refuse. Tests use httpx.MockTransport or the ASGI app instead."""
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise NetworkDisabledError("real HTTP requests are disabled in tests")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", refuse)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
 
 
 @pytest.fixture

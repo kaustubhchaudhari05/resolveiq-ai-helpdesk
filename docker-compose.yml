@@ -68,7 +68,33 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  ollama:
+    # Serves local open-source models (AI_PROVIDER=ollama). Runs on the CPU.
+    # Optional: not started by a plain `docker compose up -d`. Start it with
+    #   docker compose up -d ollama
+    # Models are not pulled automatically:
+    #   docker compose exec ollama ollama pull qwen3.5:4b-q4_K_M
+    profiles: ["ai"]
+    image: ollama/ollama:0.40.21
+    environment:
+      # Keep a model in memory for 30 minutes after its last request.
+      OLLAMA_KEEP_ALIVE: 30m
+      # One request at a time: small machines run out of memory otherwise.
+      OLLAMA_NUM_PARALLEL: "1"
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   redis-data:
   keycloak-data:
+  ollama-data:
