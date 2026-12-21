@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.dependencies.tenancy import ORGANIZATION_HEADER
 from app.api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
-from app.api.routes import ai, audit, health, me, organizations, tickets
+from app.api.routes import ai, audit, health, knowledge, me, organizations, tickets
 from app.core.config import Settings, load_settings
 from app.core.errors import register_error_handlers
 from app.core.health import Dependency
@@ -83,6 +83,7 @@ def create_app(
     app.include_router(tickets.router, prefix=API_PREFIX)
     app.include_router(audit.router, prefix=API_PREFIX)
     app.include_router(ai.router, prefix=API_PREFIX)
+    app.include_router(knowledge.router, prefix=API_PREFIX)
 
     # Middleware added last runs first: RequestContextMiddleware is outermost.
     app.add_middleware(

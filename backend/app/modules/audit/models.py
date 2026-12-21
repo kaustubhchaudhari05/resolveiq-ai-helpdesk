@@ -23,12 +23,16 @@ class AuditAction(StrEnum):
     MEMBERSHIP_ADDED = "membership.added"
     MEMBERSHIP_ROLE_CHANGED = "membership.role_changed"
     MEMBERSHIP_REMOVED = "membership.removed"
+    KNOWLEDGE_DOCUMENT_UPLOADED = "knowledge_document.uploaded"
+    KNOWLEDGE_DOCUMENT_UPDATED = "knowledge_document.updated"
+    KNOWLEDGE_DOCUMENT_DELETED = "knowledge_document.deleted"
 
 
 class AuditTargetType(StrEnum):
     TICKET = "ticket"
     MEMBERSHIP = "membership"
     ORGANIZATION = "organization"
+    KNOWLEDGE_DOCUMENT = "knowledge_document"
 
 
 def _values(enum_type: type[StrEnum]) -> str:
@@ -39,7 +43,8 @@ class AuditEvent(Base):
     """Who changed what, when. Insert-only: a database trigger rejects UPDATE.
 
     `changes` never holds ticket text (title, description, affected service):
-    only that such a field changed.
+    only that such a field changed. Knowledge documents: metadata only, never
+    their text.
     """
 
     __tablename__ = "audit_events"

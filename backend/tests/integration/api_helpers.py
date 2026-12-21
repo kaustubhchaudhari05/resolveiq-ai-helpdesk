@@ -48,6 +48,7 @@ class Api:
         self, method: str, path: str, user: str, org: str | None = None, **kwargs: Any
     ) -> Response:
         headers = token_headers(user)
+        headers.update(kwargs.pop("headers", None) or {})
         if org is not None:
             headers["X-Organization-Id"] = org
         return cast(

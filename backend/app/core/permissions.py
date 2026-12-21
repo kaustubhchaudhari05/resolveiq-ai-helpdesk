@@ -34,6 +34,12 @@ class Permission(StrEnum):
     AI_REQUEST = "ai:request"
     # Apply an AI analysis's suggestions to the ticket (audited).
     AI_APPLY = "ai:apply"
+    # Read knowledge documents visible to everyone in the organization.
+    KNOWLEDGE_READ = "knowledge:read"
+    # Also read staff-only knowledge documents.
+    KNOWLEDGE_READ_ALL = "knowledge:read_all"
+    # Upload, edit and delete knowledge documents (audited).
+    KNOWLEDGE_MANAGE = "knowledge:manage"
 
 
 ROLE_PERMISSIONS: dict[OrgRole, frozenset[Permission]] = {
@@ -49,9 +55,14 @@ ROLE_PERMISSIONS: dict[OrgRole, frozenset[Permission]] = {
             Permission.AI_READ,
             Permission.AI_REQUEST,
             Permission.AI_APPLY,
+            Permission.KNOWLEDGE_READ,
+            Permission.KNOWLEDGE_READ_ALL,
+            Permission.KNOWLEDGE_MANAGE,
         }
     ),
-    OrgRole.EMPLOYEE: frozenset({Permission.ORGANIZATION_READ, Permission.TICKET_CREATE}),
+    OrgRole.EMPLOYEE: frozenset(
+        {Permission.ORGANIZATION_READ, Permission.TICKET_CREATE, Permission.KNOWLEDGE_READ}
+    ),
 }
 
 

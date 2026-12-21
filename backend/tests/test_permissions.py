@@ -17,6 +17,9 @@ EXPECTED = {
         Permission.AI_READ,
         Permission.AI_REQUEST,
         Permission.AI_APPLY,
+        Permission.KNOWLEDGE_READ,
+        Permission.KNOWLEDGE_READ_ALL,
+        Permission.KNOWLEDGE_MANAGE,
     },
     OrgRole.SUPPORT_AGENT: {
         Permission.ORGANIZATION_READ,
@@ -28,8 +31,15 @@ EXPECTED = {
         Permission.AI_READ,
         Permission.AI_REQUEST,
         Permission.AI_APPLY,
+        Permission.KNOWLEDGE_READ,
+        Permission.KNOWLEDGE_READ_ALL,
+        Permission.KNOWLEDGE_MANAGE,
     },
-    OrgRole.EMPLOYEE: {Permission.ORGANIZATION_READ, Permission.TICKET_CREATE},
+    OrgRole.EMPLOYEE: {
+        Permission.ORGANIZATION_READ,
+        Permission.TICKET_CREATE,
+        Permission.KNOWLEDGE_READ,
+    },
 }
 
 

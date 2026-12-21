@@ -4,8 +4,8 @@ ResolveIQ uses a language model to **suggest** things to support staff. It
 never changes a ticket by itself, and every ticket workflow keeps working when
 no model is available.
 
-This page covers the provider setup and the safety rules. Ticket suggestions
-(Phase 4) and the knowledge base (Phase 5) will be added here as they are built.
+This page covers the provider setup, ticket suggestions (Phase 4), the
+knowledge base (Phase 5, being built) and the safety rules.
 
 ## Provider
 
@@ -183,6 +183,45 @@ for reading; status, assignee and closing are never set from AI.
 The worker logs `ai analysis finished` with `analysisId`, `organizationId`,
 `outcome` (`succeeded`, `failed`, `skipped`, `discarded`), `errorCode` and
 `requestId` (the API request that queued it), never ticket text.
+
+## Knowledge base
+
+Staff upload documents that the assistant will later answer from. Step 1 stores
+each document's **extracted text**; chunking, embeddings and retrieval follow.
+
+### Uploading
+
+`POST /api/v1/knowledge/documents` (multipart form, `knowledge:manage`: ORG_ADMIN
+and SUPPORT_AGENT) with `file`, optional `title` (blank = the file name) and
+`visibility` (`STAFF`, the default, or `EVERYONE`).
+
+| Check | Limit or rule | Error |
+|---|---|---|
+| Request size | `Content-Length` required and at most 10 MB + 64 KB, checked before the body is read | `411 LENGTH_REQUIRED`, `413 FILE_TOO_LARGE` |
+| File size | at most 10 MB (10,485,760 bytes) | `413 FILE_TOO_LARGE` |
+| File type | `.txt`, `.md`/`.markdown`, `.pdf`, from the extension **and** the content (a PDF must start with `%PDF-`, text must be UTF-8 without NUL bytes); the client's content type is ignored | `415 UNSUPPORTED_FILE_TYPE` |
+| File name | path, control and formatting characters (such as right-to-left overrides) removed; at most 255 characters | `422 INVALID_FILENAME` |
+| PDF | not password-protected, readable, at most 500 pages; scanned PDFs without a text layer have no text (no OCR) | `422 TEXT_EXTRACTION_FAILED`, `DOCUMENT_TOO_LONG`, `DOCUMENT_EMPTY` |
+| Text | normalised (Unicode NFC, `\n` line endings, control characters and trailing spaces removed, at most one blank line in a row); 1 to 1,000,000 characters | `422 DOCUMENT_EMPTY`, `DOCUMENT_TOO_LONG` |
+| Duplicates | the same bytes (SHA-256) once per organization | `409 DOCUMENT_DUPLICATE` (`details.documentId`) |
+
+Extraction (`app/modules/knowledge/extraction.py`, pure functions) runs in a
+worker thread during the request, so problems are reported straight away. The
+original file is **not kept**: only the text, the cleaned file name, size,
+SHA-256 and page count. Extraction never interprets the text; instructions
+inside a document stay plain data.
+
+### Reading, editing, deleting
+
+- `GET /knowledge/documents` (paginated, newest first, without text) and
+  `GET /knowledge/documents/{id}` (with text) need `knowledge:read` (every
+  member). Without `knowledge:read_all` (staff) only `EVERYONE` documents
+  exist: the visibility filter is part of every query, and a hidden document
+  is `404 KNOWLEDGE_DOCUMENT_NOT_FOUND`, like another organization's.
+- `PATCH /knowledge/documents/{id}` `{title?, visibility?}` and `DELETE` need
+  `knowledge:manage`. Deleting removes the document for good.
+- Uploads, changes and deletions are audited (`knowledge_document.*`) with
+  metadata only, never the text.
 
 ## Safety rules
 

@@ -16,6 +16,8 @@ dependencies = [
     "pyjwt[crypto]==2.15.1",
     "cryptography==50.0.2",
     "celery==5.7.0",
+    "python-multipart==0.0.34",
+    "pypdf==7.3.0",
 ]
 
 [project.optional-dependencies]

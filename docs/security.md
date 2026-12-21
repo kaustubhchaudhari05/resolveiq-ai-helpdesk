@@ -77,6 +77,9 @@ never role names. The mapping is in `backend/app/core/permissions.py`.
 | `ai:read` | ✓ | ✓ | |
 | `ai:request` | ✓ | ✓ | |
 | `ai:apply` | ✓ | ✓ | |
+| `knowledge:read` | ✓ | ✓ | ✓ |
+| `knowledge:read_all` | ✓ | ✓ | |
+| `knowledge:manage` | ✓ | ✓ | |
 
 A missing permission returns `403 FORBIDDEN`. Creating an organization is a
 platform action that requires `SUPER_ADMIN`.
@@ -181,16 +184,21 @@ failed change leaves no event.
 | `ticket.assignee_changed` | `assigneeId` from → to |
 | `ticket.status_changed` | `status` from → to, including the automatic move when a requester replies |
 | `ticket.ai_suggestion_applied` | `analysisId`, and `priority` / `category` from → to and affected service as `{"changed": true}` (only fields that changed) |
+| `knowledge_document.uploaded` | `title`, `filename`, `contentType`, `sizeBytes`, `sha256`, `visibility` |
+| `knowledge_document.updated` | `title` / `visibility` from → to |
+| `knowledge_document.deleted` | `title`, `filename`, `sha256`, `visibility` |
 
-- **Contents of each event:** the actor, the target (`ticket`, `membership` or
-  `organization` plus its id), and the request id that links it to the
+- **Contents of each event:** the actor, the target (`ticket`, `membership`,
+  `organization` or `knowledge_document` plus its id), and the request id that links it to the
   request log.
-- **No ticket text:** ticket text is confidential and never goes into the log.
+- **No ticket or document text:** it is confidential and never goes into the
+  log.
 - **No empty events:** a request that changes nothing writes no event.
 - **Insert-only:** a database trigger rejects any `UPDATE` of `audit_events`.
   (Only the downgrade of migration 0006 relabels `ticket.ai_suggestion_applied`
   events as `ticket.updated`, with the trigger off inside that migration's
-  transaction, so no events are lost.)
+  transaction, so no events are lost. The downgrade of migration 0007 deletes
+  the `knowledge_document` events together with the documents.)
   `DELETE` stays possible so that deleting an organization removes its events
   too (retention).
 
@@ -202,7 +210,20 @@ failed change leaves no event.
   It returns that ticket's created, updated, assignee and status events,
   oldest first, without request ids.
 
-## 8. Tests
+## 8. Knowledge documents
+
+- Every document belongs to one organization; every query filters by the
+  organization from the validated header, and another tenant's document id is
+  `404`.
+- Each document has a `visibility`: `STAFF` (ORG_ADMIN, SUPPORT_AGENT, via
+  `knowledge:read_all`) or `EVERYONE`. Reads filter on it in the query itself,
+  so hidden documents are never loaded; a hidden document is `404`, not `403`.
+  Retrieval for answers (Phase 5) will apply the same filter.
+- Only staff (`knowledge:manage`) upload, edit and delete. Uploaded files are
+  untrusted: size is limited before the body is read, the type is decided from
+  the content, the original file is not stored, and extracted text is plain data.
+
+## 9. Tests
 
 `backend/tests/integration/test_organizations_api.py` covers:
 
@@ -228,6 +249,12 @@ the assignee rule and the timestamps.
 - internal notes;
 - the reply rule;
 - concurrent creates getting distinct numbers.
+
+`backend/tests/integration/test_knowledge_api.py` covers cross-organization
+isolation, visibility per role, upload permissions and limits, duplicates and
+audit events without document text; `backend/tests/test_knowledge_extraction.py`
+covers file names, file types, normalisation and PDF extraction (including
+malformed, encrypted and oversized PDFs).
 
 `backend/tests/integration/test_audit.py` covers:
 
