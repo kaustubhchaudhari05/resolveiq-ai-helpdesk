@@ -20,7 +20,13 @@ from app.core.logging import configure_logging
 from app.core.security import TokenValidator
 from app.infrastructure.database import Database
 from app.infrastructure.keycloak import JwksClient
-from app.infrastructure.llm import EmbeddingClient, create_embedding_client
+from app.infrastructure.llm import (
+    EmbeddingClient,
+    LlmClient,
+    create_embedding_client,
+    create_llm_client,
+)
+from app.infrastructure.llm.fake import FakeLlmClient
 from app.infrastructure.redis import RedisClient
 from app.infrastructure.tasks.celery_app import (
     CeleryAnalysisQueue,
@@ -28,6 +34,7 @@ from app.infrastructure.tasks.celery_app import (
     create_celery,
 )
 from app.modules.ai.queue import AnalysisQueue
+from app.modules.knowledge import answering
 from app.modules.knowledge.queue import IndexQueue
 
 API_PREFIX = "/api/v1"
@@ -44,10 +51,12 @@ def create_app(
     analysis_queue: AnalysisQueue | None = None,
     index_queue: IndexQueue | None = None,
     embedder: EmbeddingClient | None = None,
+    llm: LlmClient | None = None,
 ) -> FastAPI:
     """Build the app. `database`, `redis`, `token_validator`, `analysis_queue`,
-    `index_queue` and `embedder` default to real clients created from settings;
-    tests pass fakes. Resources are opened at startup and closed at shutdown."""
+    `index_queue`, `embedder` and `llm` default to real clients created from
+    settings; tests pass fakes. Resources are opened at startup and closed at
+    shutdown."""
     settings = settings or load_settings()
 
     @asynccontextmanager
@@ -62,6 +71,8 @@ def create_app(
         )
         # Embeds search questions (documents are embedded by the worker).
         app.state.embedder = embedder or create_embedding_client(settings)
+        # Answers knowledge questions (ticket analysis runs in the worker).
+        app.state.llm = llm or _create_llm(settings)
         jwks_client = None
         if token_validator is None:
             jwks_client = JwksClient(settings.jwks_url)
@@ -78,6 +89,7 @@ def create_app(
             app.state.analysis_queue.close()
             app.state.index_queue.close()
             await app.state.embedder.aclose()
+            await app.state.llm.aclose()
             if jwks_client is not None:
                 await jwks_client.aclose()
 
@@ -110,6 +122,13 @@ def create_app(
     )
     app.add_middleware(RequestContextMiddleware)
     return app
+
+
+def _create_llm(settings: Settings) -> LlmClient:
+    llm = create_llm_client(settings)
+    if isinstance(llm, FakeLlmClient):
+        llm.script(answering.OPERATION, answering.fake_answer)
+    return llm
 
 
 def create_server_app() -> FastAPI:

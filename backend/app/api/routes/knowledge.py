@@ -6,10 +6,11 @@ exist for them: hidden documents are left out of lists and are 404 when asked fo
 
 After an upload the document is indexed (chunks + embeddings) by a background
 job; `indexStatus` shows how far it got. Search ranks the chunks of documents
-the caller may read.
+the caller may read; ask answers from them with citations.
 """
 
 import logging
+import time
 import uuid
 from datetime import datetime
 from typing import Annotated, Any
@@ -23,14 +24,14 @@ from starlette.datastructures import FormData, UploadFile
 
 from app.api.dependencies.ai import DatabaseDep
 from app.api.dependencies.database import DbSession
-from app.api.dependencies.knowledge import EmbedderDep, IndexDispatcherDep
+from app.api.dependencies.knowledge import EmbedderDep, IndexDispatcherDep, LlmDep
 from app.api.dependencies.tenancy import TenantContext, require
 from app.api.schemas import ApiModel, UserOut
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.permissions import Permission
-from app.infrastructure.llm import LlmError
-from app.modules.knowledge import indexing, retrieval, service
+from app.infrastructure.llm import LlmError, LlmErrorCode
+from app.modules.knowledge import answering, indexing, retrieval, service
 from app.modules.knowledge.extraction import (
     MAX_FILE_BYTES,
     TITLE_MAX_LENGTH,
@@ -404,4 +405,110 @@ async def search_knowledge(
             )
             for c in chunks
         ]
+    )
+
+
+def _ai_error(error: LlmError, message: str, request_id: str | None) -> AppError:
+    """A stable error for a provider failure; the provider's message is only
+    reflected in the log as its code."""
+    logger.warning(message, extra={"errorCode": error.code.value, "requestId": request_id})
+    if error.code is LlmErrorCode.TIMEOUT:
+        return AppError(504, "AI_TIMEOUT", "The AI assistant took too long. Try again later.")
+    return AppError(503, "AI_UNAVAILABLE", "The AI assistant is unavailable right now.")
+
+
+class AskRequest(ApiModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    question: Annotated[str, Field(min_length=1, max_length=retrieval.MAX_QUERY_CHARS)]
+
+
+class CitationOut(ApiModel):
+    number: int
+    document_id: uuid.UUID
+    document_title: str
+    chunk_index: int
+    char_start: int
+    char_end: int
+    # The retrieved chunk text, verbatim (a fact from the document, not AI text).
+    excerpt: str
+
+
+class AskResponse(ApiModel):
+    status: answering.AnswerStatus
+    answer: str
+    # True only for model-written text (ANSWERED); fixed answers are false.
+    ai_generated: bool
+    provider: str | None
+    model: str | None
+    citations: list[CitationOut]
+
+
+@router.post("/knowledge/ask", response_model=AskResponse)
+async def ask_knowledge(
+    body: AskRequest,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(require(Permission.KNOWLEDGE_READ))],
+    session: DbSession,
+    embedder: EmbedderDep,
+    llm: LlmDep,
+) -> AskResponse:
+    """Answer from the knowledge base the caller may read, with numbered citations
+    that each map to a retrieved chunk. NOT_FOUND (nothing relevant, no LLM call)
+    and NOT_SUPPORTED (sources do not answer it) return fixed text. Synchronous;
+    the question and answer are not stored, audited or logged."""
+    settings: Settings = request.app.state.settings
+    started = time.perf_counter()
+    try:
+        chunks = await retrieval.retrieve(
+            session,
+            embedder,
+            tenant.organization_id,
+            visible_visibilities(tenant.can(Permission.KNOWLEDGE_READ_ALL)),
+            body.question,
+            min_score=settings.ai_retrieval_min_score,
+            request_id=tenant.request_id,
+        )
+    except LlmError as error:
+        raise _ai_error(error, "knowledge answer failed", tenant.request_id) from None
+    # End the transaction (and free the connection) before the slow model call;
+    # nothing below touches the database.
+    await session.commit()
+    try:
+        result = await answering.answer_question(
+            llm, body.question, chunks, request_id=tenant.request_id
+        )
+    except LlmError as error:
+        raise _ai_error(error, "knowledge answer failed", tenant.request_id) from None
+    logger.info(
+        "knowledge answer completed",
+        extra={
+            "organizationId": str(tenant.organization_id),
+            "status": result.status.value,
+            "questionChars": len(body.question),
+            "sources": len(chunks),
+            "citations": len(result.citations),
+            "model": result.model,
+            "durationMs": round((time.perf_counter() - started) * 1000),
+            "requestId": tenant.request_id,
+        },
+    )
+    return AskResponse(
+        status=result.status,
+        answer=result.text,
+        ai_generated=result.ai_generated,
+        provider=result.provider,
+        model=result.model,
+        citations=[
+            CitationOut(
+                number=c.number,
+                document_id=c.chunk.document_id,
+                document_title=c.chunk.document_title,
+                chunk_index=c.chunk.chunk_index,
+                char_start=c.chunk.char_start,
+                char_end=c.chunk.char_end,
+                excerpt=c.chunk.text,
+            )
+            for c in result.citations
+        ],
     )

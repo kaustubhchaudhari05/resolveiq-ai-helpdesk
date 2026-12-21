@@ -3,7 +3,7 @@ from typing import Annotated, cast
 from fastapi import Depends, Request
 
 from app.infrastructure.database import Database
-from app.infrastructure.llm import EmbeddingClient
+from app.infrastructure.llm import EmbeddingClient, LlmClient
 from app.modules.knowledge.dispatch import IndexDispatcher
 from app.modules.knowledge.queue import IndexQueue
 
@@ -23,3 +23,10 @@ def get_embedder(request: Request) -> EmbeddingClient:
 
 
 EmbedderDep = Annotated[EmbeddingClient, Depends(get_embedder)]
+
+
+def get_llm(request: Request) -> LlmClient:
+    return cast(LlmClient, request.app.state.llm)
+
+
+LlmDep = Annotated[LlmClient, Depends(get_llm)]

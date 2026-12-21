@@ -11,8 +11,9 @@ from typing import Any, cast
 from fastapi.testclient import TestClient
 from httpx import Response
 
-from app.infrastructure.llm.fake import FakeEmbeddingClient
+from app.infrastructure.llm.fake import FakeEmbeddingClient, FakeLlmClient
 from app.main import create_app
+from app.modules.knowledge import answering
 from tests.auth_helpers import make_token, make_validator
 from tests.conftest import FakeDependency, RecordingQueue, make_settings
 
@@ -48,6 +49,9 @@ class Api:
     index_queue: RecordingQueue = field(default_factory=RecordingQueue)
     # Embeds search questions; set `fail_with` to simulate a provider failure.
     embedder: FakeEmbeddingClient = field(default_factory=FakeEmbeddingClient)
+    # Answers knowledge questions (scripted with the fake answer; tests may
+    # re-script it and read `requests`).
+    llm: FakeLlmClient = field(default_factory=FakeLlmClient)
 
     def call(
         self, method: str, path: str, user: str, org: str | None = None, **kwargs: Any
@@ -71,6 +75,7 @@ def run_api(database_url: str, **settings_overrides: object) -> Iterator[Api]:
     queue = RecordingQueue()
     index_queue = RecordingQueue()
     embedder = FakeEmbeddingClient()
+    llm = FakeLlmClient({answering.OPERATION: answering.fake_answer})
     app = create_app(
         make_settings(database_url=database_url, **settings_overrides),
         redis=FakeDependency(),
@@ -78,9 +83,10 @@ def run_api(database_url: str, **settings_overrides: object) -> Iterator[Api]:
         analysis_queue=queue,
         index_queue=index_queue,
         embedder=embedder,
+        llm=llm,
     )
     with TestClient(app) as client:
-        api = Api(client, "", "", queue, index_queue, embedder)
+        api = Api(client, "", "", queue, index_queue, embedder, llm)
         for name in USERS:  # users exist after their first request
             assert api.call("GET", "/me", name).status_code == 200
         for name, slug, admin in (("Acme", "acme", "alice"), ("Globex", "globex", "oscar")):

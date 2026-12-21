@@ -233,6 +233,11 @@ failed change leaves no event.
 - Search filters inside the SQL query (organization, visibility, embedding
   model), never on results afterwards, so another tenant's or a hidden chunk is
   never even ranked. Search text is not logged.
+- Answers (`/knowledge/ask`) send the model only the chunks retrieval let
+  through. Retrieved text and the question are untrusted content in tagged
+  blocks they cannot close; citations are mapped in code to retrieved chunks
+  only, and unsupported answers are replaced by fixed text. Questions and
+  answers are neither stored nor logged.
 
 ## 9. Tests
 
@@ -274,6 +279,10 @@ and re-index permissions and tenant scope.
 organizations, employee visibility (including a visibility change), deleted
 documents, chunks of another embedding model, the relevance threshold and logs
 without question or chunk text.
+`backend/tests/integration/test_knowledge_ask.py` covers what reaches the model
+(no other tenant's or hidden chunks, injected instructions kept inside their
+source block), citation mapping, the fixed answers and stable errors;
+`backend/tests/test_knowledge_answering.py` covers the citation and prompt rules.
 
 `backend/tests/integration/test_audit.py` covers:
 

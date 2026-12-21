@@ -192,7 +192,7 @@ The worker logs `ai analysis finished` with `analysisId`, `organizationId`,
 Staff upload documents that the assistant will later answer from. Each document
 keeps its **extracted text**; a background job splits it into chunks and stores
 an embedding per chunk in pgvector, and search finds the chunks closest to a
-question. Answers with citations follow.
+question and answers it with citations.
 
 ### Uploading
 
@@ -285,8 +285,8 @@ charEnd, text, score}]}`, best first. `query` is 1 to 1,000 characters (trimmed)
    `EVERYONE` only), `embedding_model` = the configured model, the same vector
    dimension, and a score of at least `AI_RETRIEVAL_MIN_SCORE`. Ties are broken
    by document id, then chunk index, so results are deterministic.
-3. An empty list means the knowledge base has nothing relevant; answers (next
-   step) will then say so without calling the LLM.
+3. An empty list means the knowledge base has nothing relevant; answers then
+   say so without calling the LLM.
 
 The threshold was measured with `qwen3-embedding:0.6b` and the query
 instruction: questions scored 0.67–0.87 against the passage that answers them
@@ -297,6 +297,40 @@ An embedding failure is `503 AI_UNAVAILABLE` (the provider's message is never
 returned). Searches are not audited; the log line `knowledge search completed`
 records the question's length, the number of results, the top score and the
 duration, never the question or chunk text.
+
+### Answers with citations
+
+`POST /api/v1/knowledge/ask` `{question}` (`knowledge:read`, 1 to 1,000
+characters) returns `{status, answer, aiGenerated, provider, model, citations:
+[{number, documentId, documentTitle, chunkIndex, charStart, charEnd, excerpt}]}`.
+It is synchronous (about 20–40 s with `qwen3.5:4b` on a CPU), and the question
+and answer are not stored or audited.
+
+1. Retrieval as in search (top 5 chunks, same filters and threshold), inside the
+   request's transaction, which is then committed: the model call holds no
+   database connection.
+2. No chunk: `NOT_FOUND` with the fixed answer "The knowledge base does not
+   cover this question." The model is not called.
+3. Otherwise the model (`app/modules/knowledge/answering.py`) gets trusted
+   instructions and, as separate untrusted content, the question in
+   `<question>` and each chunk in `<source n="…" title="…">`. Tag-like text in
+   the question, chunks and titles is replaced with `[tag removed]`, so a
+   document cannot close its block or add a question. The instructions say to
+   use only the sources, cite every sentence as `[n]`, treat the tagged text as
+   data, and set `supported: false` when the sources do not answer.
+4. Code, not the model, decides the rest: `[n]` markers that name no retrieved
+   source are removed; `supported: false`, or an answer with no valid
+   citation, becomes `NOT_SUPPORTED` with a fixed answer. Model text without a
+   source is never returned.
+5. `ANSWERED`: the answer (`aiGenerated: true`, with provider and model) and
+   only the cited sources, each with the chunk text word for word as `excerpt`:
+   the documents' facts stay separate from the generated text.
+
+Failures: `504 AI_TIMEOUT` for a model timeout, `503 AI_UNAVAILABLE` for any
+other embedding or model failure (the provider's message is never returned).
+The log line `knowledge answer completed` holds status, lengths, counts, model
+and duration only. With `AI_PROVIDER=fake` the answer quotes the first line of
+source 1 and cites it.
 
 Vectors are stored without the pgvector Python package (it needs numpy): a
 small SQLAlchemy type (`app/infrastructure/database/vector.py`) sends and reads
