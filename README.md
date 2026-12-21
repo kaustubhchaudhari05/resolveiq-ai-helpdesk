@@ -228,7 +228,7 @@ Pages (React Router, real URLs, so reload, back and links work):
 | `/` | Current organization and your role |
 | `/tickets` | Ticket list; filters, sort and page are kept in the URL (`?status=OPEN&page=2`) |
 | `/tickets/new` | Create a ticket |
-| `/tickets/:number` | Ticket detail: status buttons, AI suggestions (staff), staff fields, comments, history |
+| `/tickets/:number` | Ticket detail: status buttons, AI suggestions and resolution steps (staff), staff fields, comments, history |
 | `/knowledge` | Knowledge documents (employees: shared with everyone only); staff upload here; `?page=2` |
 | `/knowledge/:documentId` | Document details and extracted text; staff edit title/visibility, re-index, delete |
 | `/ask` | Ask the knowledge base; the answer is marked AI-generated and lists its sources |

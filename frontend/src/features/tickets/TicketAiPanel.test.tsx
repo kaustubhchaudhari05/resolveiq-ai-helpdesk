@@ -35,6 +35,7 @@ vi.mock("../../services/aiService.ts", () => ({
   getTicketAnalysis: vi.fn(),
   requestTicketAnalysis: vi.fn(),
   applySuggestions: vi.fn(),
+  getRecommendations: vi.fn(),
 }));
 
 beforeEach(() => {

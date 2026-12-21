@@ -1,7 +1,21 @@
 import { ApiError, apiRequest, type RequestOptions } from "../lib/api/client.ts";
-import { invalidResponse, isNullableString, isOneOf, isRecord } from "../lib/api/validate.ts";
-import { ANALYSIS_STATUSES, type SuggestionField, type TicketAnalysis } from "../types/ai.ts";
+import {
+  invalidResponse,
+  isArrayOf,
+  isNullableString,
+  isOneOf,
+  isRecord,
+} from "../lib/api/validate.ts";
+import {
+  ANALYSIS_STATUSES,
+  type RecommendationStep,
+  type SuggestionField,
+  type TicketAnalysis,
+  type TicketRecommendation,
+} from "../types/ai.ts";
+import { ANSWER_STATUSES } from "../types/knowledge.ts";
 import { TICKET_CATEGORIES, TICKET_PRIORITIES, type Ticket } from "../types/ticket.ts";
+import { ASK_TIMEOUT_MS, isCitation } from "./knowledgeService.ts";
 import { isTicket, isUserRef } from "./ticketService.ts";
 
 export function isTicketAnalysis(value: unknown): value is TicketAnalysis {
@@ -74,5 +88,37 @@ export function applySuggestions(
     `${analysisPath(number)}/${encodeURIComponent(analysisId)}/apply`,
     { organizationId, method: "POST", body: { fields } },
     isTicket,
+  );
+}
+
+function isStep(value: unknown): value is RecommendationStep {
+  return (
+    isRecord(value) &&
+    typeof value.text === "string" &&
+    isArrayOf(value.citations, (item): item is number => typeof item === "number")
+  );
+}
+
+function isRecommendation(value: unknown): value is TicketRecommendation {
+  return (
+    isRecord(value) &&
+    isOneOf(ANSWER_STATUSES, value.status) &&
+    isArrayOf(value.steps, isStep) &&
+    isArrayOf(value.citations, isCitation) &&
+    typeof value.aiGenerated === "boolean" &&
+    isNullableString(value.provider) &&
+    isNullableString(value.model)
+  );
+}
+
+/** Troubleshooting steps from the knowledge base (synchronous, nothing stored). */
+export function getRecommendations(
+  organizationId: string,
+  number: number,
+): Promise<TicketRecommendation> {
+  return fetchChecked(
+    `/tickets/${String(number)}/recommendations`,
+    { organizationId, method: "POST", timeoutMs: ASK_TIMEOUT_MS },
+    isRecommendation,
   );
 }

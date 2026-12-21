@@ -652,3 +652,7 @@ a.button {
   background: var(--color-surface);
   font-size: 0.875rem;
 }
+
+.recommendation-steps li {
+  margin-bottom: 0.5rem;
+}

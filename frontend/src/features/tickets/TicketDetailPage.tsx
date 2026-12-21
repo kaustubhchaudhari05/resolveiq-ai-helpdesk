@@ -13,6 +13,7 @@ import { PriorityBadge, StatusBadge } from "./TicketBadges.tsx";
 import { TicketComments } from "./TicketComments.tsx";
 import { TicketFieldsEditor } from "./TicketFieldsEditor.tsx";
 import { TicketHistory } from "./TicketHistory.tsx";
+import { TicketRecommendationsPanel } from "./TicketRecommendationsPanel.tsx";
 import { TicketStatusActions } from "./TicketStatusActions.tsx";
 import { TicketTextEditor } from "./TicketTextEditor.tsx";
 import { useWorkspace, type Workspace } from "./workspace.ts";
@@ -171,6 +172,7 @@ function TicketView({
 
       {/* Staff only, for convenience: the API enforces ai:read itself. */}
       {isStaff && <TicketAiPanel ticket={ticket} onUpdated={handleUpdated} />}
+      {isStaff && <TicketRecommendationsPanel key={ticket.number} ticket={ticket} />}
 
       {isStaff && ticket.status !== "CLOSED" && (
         // Remount after every change so the form starts from the saved values.

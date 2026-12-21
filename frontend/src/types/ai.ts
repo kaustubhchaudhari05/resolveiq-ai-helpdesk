@@ -1,3 +1,4 @@
+import type { AnswerStatus, Citation } from "./knowledge.ts";
 import type { TicketCategory, TicketPriority, UserRef } from "./ticket.ts";
 
 export const ANALYSIS_STATUSES = ["PENDING", "RUNNING", "SUCCEEDED", "FAILED"] as const;
@@ -28,4 +29,23 @@ export interface TicketAnalysis {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
+}
+
+/** One troubleshooting step; `citations` are the [n] numbers it cites. */
+export interface RecommendationStep {
+  text: string;
+  citations: number[];
+}
+
+/**
+ * POST /tickets/{number}/recommendations: AI-generated steps, each citing
+ * knowledge-base sources. NOT_FOUND / NOT_SUPPORTED come without steps.
+ */
+export interface TicketRecommendation {
+  status: AnswerStatus;
+  steps: RecommendationStep[];
+  citations: Citation[];
+  aiGenerated: boolean;
+  provider: string | null;
+  model: string | null;
 }

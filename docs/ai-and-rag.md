@@ -369,6 +369,14 @@ or other organization's ticket is `404 TICKET_NOT_FOUND`. The log line
 `ticket recommendations completed` holds status, counts, model and duration
 only. With `AI_PROVIDER=fake` the single step follows source 1.
 
+In the browser, staff see a **Resolution steps** panel on the ticket page
+below the AI suggestions. Nothing is fetched until **Suggest resolution steps**
+is pressed; the steps are then shown with the "AI-generated · check the
+sources" label and their sources quoted from the documents, and stay until the
+page is left or staff ask again. A note appears if the ticket changes
+afterwards. `NOT_FOUND` and `NOT_SUPPORTED` are shown as plain fixed text. The
+panel is read only: steps are never copied into the ticket.
+
 Vectors are stored without the pgvector Python package (it needs numpy): a
 small SQLAlchemy type (`app/infrastructure/database/vector.py`) sends and reads
 pgvector's text form. Similarity search is exact for now (filtered by

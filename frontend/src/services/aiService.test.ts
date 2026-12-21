@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ORGANIZATION_HEADER } from "../lib/api/client.ts";
 import { ANALYSIS_ID, makeAnalysis, makeTicket, ORG_ID } from "../test/ticketFixtures.ts";
-import { applySuggestions, getTicketAnalysis, requestTicketAnalysis } from "./aiService.ts";
+import { makeCitation } from "../test/knowledgeFixtures.ts";
+import {
+  applySuggestions,
+  getRecommendations,
+  getTicketAnalysis,
+  requestTicketAnalysis,
+} from "./aiService.ts";
 
 function stubFetch(body: unknown, status = 200) {
   const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() =>
@@ -88,5 +94,39 @@ describe("ai service", () => {
     expect(url).toBe(`/api/v1/tickets/42/ai-analysis/${ANALYSIS_ID}/apply`);
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body as string)).toEqual({ fields: ["priority"] });
+  });
+
+  it("asks for resolution steps", async () => {
+    const fetchMock = stubFetch({
+      status: "ANSWERED",
+      steps: [{ text: "Reset the token [1]", citations: [1] }],
+      citations: [makeCitation()],
+      aiGenerated: true,
+      provider: "ollama",
+      model: "qwen",
+    });
+
+    const result = await getRecommendations(ORG_ID, 42);
+
+    expect(result.steps[0]?.citations).toEqual([1]);
+    const { url, init, headers } = lastCall(fetchMock);
+    expect(url).toBe("/api/v1/tickets/42/recommendations");
+    expect(init.method).toBe("POST");
+    expect(headers[ORGANIZATION_HEADER]).toBe(ORG_ID);
+  });
+
+  it("rejects malformed steps", async () => {
+    stubFetch({
+      status: "ANSWERED",
+      steps: [{ text: "Reset", citations: ["1"] }],
+      citations: [],
+      aiGenerated: true,
+      provider: null,
+      model: null,
+    });
+
+    await expect(getRecommendations(ORG_ID, 42)).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
   });
 });
