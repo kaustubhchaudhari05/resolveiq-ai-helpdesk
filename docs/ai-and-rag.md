@@ -332,6 +332,29 @@ The log line `knowledge answer completed` holds status, lengths, counts, model
 and duration only. With `AI_PROVIDER=fake` the answer quotes the first line of
 source 1 and cites it.
 
+### Ticket resolution recommendations
+
+`POST /api/v1/tickets/{number}/recommendations` (staff, `ai:request`) returns
+`{status, steps: [{text, citations: [n]}], citations, aiGenerated, provider,
+model}` with the same citation shape as answers. It is synchronous; nothing is
+stored or audited and the ticket is not changed.
+
+1. The ticket's title, affected service and description (cut to 1,000
+   characters) are the retrieval query; retrieval uses the caller's visibility
+   (staff see STAFF documents), the same filters and threshold, top 5. The
+   transaction is committed before the model call.
+2. No chunk: `NOT_FOUND`, no model call.
+3. The model (`app/modules/knowledge/recommending.py`) gets the ticket in a
+   `<ticket>` block and the sources in `<source>` blocks, both neutralised as
+   for answers, and returns up to 8 steps, each citing sources as `[n]`.
+4. Code keeps only steps with at least one valid citation (invalid markers are
+   removed). No step left, or `supported: false`: `NOT_SUPPORTED`.
+
+Errors as for answers (`504 AI_TIMEOUT`, `503 AI_UNAVAILABLE`), and an unknown
+or other organization's ticket is `404 TICKET_NOT_FOUND`. The log line
+`ticket recommendations completed` holds status, counts, model and duration
+only. With `AI_PROVIDER=fake` the single step follows source 1.
+
 Vectors are stored without the pgvector Python package (it needs numpy): a
 small SQLAlchemy type (`app/infrastructure/database/vector.py`) sends and reads
 pgvector's text form. Similarity search is exact for now (filtered by

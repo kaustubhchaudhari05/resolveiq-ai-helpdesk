@@ -218,7 +218,7 @@ failed change leaves no event.
 - Each document has a `visibility`: `STAFF` (ORG_ADMIN, SUPPORT_AGENT, via
   `knowledge:read_all`) or `EVERYONE`. Reads filter on it in the query itself,
   so hidden documents are never loaded; a hidden document is `404`, not `403`.
-  Retrieval for answers (Phase 5) will apply the same filter.
+  Retrieval for answers and recommendations applies the same filter.
 - Only staff (`knowledge:manage`) upload, edit and delete. Uploaded files are
   untrusted: size is limited before the body is read, the type is decided from
   the content, the original file is not stored, and extracted text is plain data.
@@ -238,6 +238,11 @@ failed change leaves no event.
   blocks they cannot close; citations are mapped in code to retrieved chunks
   only, and unsupported answers are replaced by fixed text. Questions and
   answers are neither stored nor logged.
+- Ticket recommendations (`/tickets/{number}/recommendations`) are staff only
+  (`ai:request`); the ticket is looked up within the caller's organization
+  (another tenant's is `404`), its text goes to the model as untrusted
+  `<ticket>` content, every returned step must cite a retrieved chunk, and the
+  ticket is never changed by it.
 
 ## 9. Tests
 

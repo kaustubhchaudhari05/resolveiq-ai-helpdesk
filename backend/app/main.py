@@ -34,7 +34,7 @@ from app.infrastructure.tasks.celery_app import (
     create_celery,
 )
 from app.modules.ai.queue import AnalysisQueue
-from app.modules.knowledge import answering
+from app.modules.knowledge import answering, recommending
 from app.modules.knowledge.queue import IndexQueue
 
 API_PREFIX = "/api/v1"
@@ -71,7 +71,8 @@ def create_app(
         )
         # Embeds search questions (documents are embedded by the worker).
         app.state.embedder = embedder or create_embedding_client(settings)
-        # Answers knowledge questions (ticket analysis runs in the worker).
+        # Answers knowledge questions and recommends ticket resolutions (ticket
+        # analysis runs in the worker).
         app.state.llm = llm or _create_llm(settings)
         jwks_client = None
         if token_validator is None:
@@ -128,6 +129,7 @@ def _create_llm(settings: Settings) -> LlmClient:
     llm = create_llm_client(settings)
     if isinstance(llm, FakeLlmClient):
         llm.script(answering.OPERATION, answering.fake_answer)
+        llm.script(recommending.OPERATION, recommending.fake_recommendation)
     return llm
 
 

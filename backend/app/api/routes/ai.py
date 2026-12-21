@@ -1,25 +1,37 @@
-"""AI analysis of a ticket: suggestions for support staff. Nothing here changes
-the ticket; applying a suggestion is a separate, audited action."""
+"""AI analysis of a ticket and resolution recommendations from the knowledge
+base: suggestions for support staff. Nothing here changes the ticket; applying a
+suggestion is a separate, audited action."""
 
+import logging
+import time
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from pydantic import ConfigDict, Field, field_validator
 
 from app.api.dependencies.ai import DatabaseDep, Dispatcher
 from app.api.dependencies.database import DbSession
+from app.api.dependencies.knowledge import EmbedderDep, LlmDep
 from app.api.dependencies.tenancy import TenantContext, require
+from app.api.routes.knowledge import CitationOut, ai_failure
 from app.api.routes.tickets import TicketNumber, TicketOut, viewer_of
 from app.api.schemas import ApiModel, UserOut
-from app.core.errors import AppError
+from app.core.config import Settings
+from app.core.errors import AppError, NotFoundError
 from app.core.permissions import Permission
+from app.infrastructure.llm import LlmError
 from app.modules.ai import service
 from app.modules.ai.models import AnalysisStatus
+from app.modules.knowledge import recommending, retrieval
+from app.modules.knowledge.answering import AnswerStatus
+from app.modules.knowledge.models import visible_visibilities
 from app.modules.tickets.enums import TicketCategory, TicketPriority
+from app.modules.tickets.repository import TicketRepository
 
 router = APIRouter(tags=["ai"])
+logger = logging.getLogger("app.ai")
 
 ApiField = Literal["category", "affectedService", "priority"]
 FIELD_NAMES: dict[str, service.SuggestionField] = {
@@ -142,3 +154,89 @@ async def apply_suggestions(
         frozenset(FIELD_NAMES[name] for name in body.fields),
     )
     return TicketOut.of(view)
+
+
+class StepOut(ApiModel):
+    text: str
+    # Numbers of the citations (below) this step is based on.
+    citations: list[int]
+
+
+class RecommendationOut(ApiModel):
+    status: AnswerStatus
+    steps: list[StepOut]
+    citations: list[CitationOut]
+    # True only for model-written steps (ANSWERED).
+    ai_generated: bool
+    provider: str | None
+    model: str | None
+
+
+@router.post("/tickets/{number}/recommendations", response_model=RecommendationOut)
+async def recommend_resolution(
+    number: TicketNumber,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(require(Permission.AI_REQUEST))],
+    session: DbSession,
+    embedder: EmbedderDep,
+    llm: LlmDep,
+) -> RecommendationOut:
+    """Troubleshooting steps for the ticket from the knowledge base, each citing
+    retrieved sources. NOT_FOUND: nothing relevant (no LLM call); NOT_SUPPORTED:
+    the sources do not help. Synchronous; nothing is stored, the ticket is not
+    changed, and no text is logged."""
+    settings: Settings = request.app.state.settings
+    started = time.perf_counter()
+    ticket = await TicketRepository(session).get_by_number(tenant.organization_id, number)
+    if ticket is None:
+        raise NotFoundError("Ticket not found.", code="TICKET_NOT_FOUND")
+    title, description, service = ticket.title, ticket.description, ticket.affected_service
+    try:
+        chunks = await retrieval.retrieve(
+            session,
+            embedder,
+            tenant.organization_id,
+            visible_visibilities(tenant.can(Permission.KNOWLEDGE_READ_ALL)),
+            recommending.ticket_query(
+                title=title, description=description, affected_service=service
+            ),
+            min_score=settings.ai_retrieval_min_score,
+            request_id=tenant.request_id,
+        )
+    except LlmError as error:
+        raise ai_failure(error, "ticket recommendations failed", tenant.request_id) from None
+    # End the transaction before the slow model call; nothing below uses the database.
+    await session.commit()
+    try:
+        result = await recommending.recommend(
+            llm,
+            title=title,
+            description=description,
+            affected_service=service,
+            chunks=chunks,
+            request_id=tenant.request_id,
+        )
+    except LlmError as error:
+        raise ai_failure(error, "ticket recommendations failed", tenant.request_id) from None
+    logger.info(
+        "ticket recommendations completed",
+        extra={
+            "organizationId": str(tenant.organization_id),
+            "ticketNumber": number,
+            "status": result.status.value,
+            "sources": len(chunks),
+            "steps": len(result.steps),
+            "citations": len(result.citations),
+            "model": result.model,
+            "durationMs": round((time.perf_counter() - started) * 1000),
+            "requestId": tenant.request_id,
+        },
+    )
+    return RecommendationOut(
+        status=result.status,
+        steps=[StepOut(text=s.text, citations=list(s.citations)) for s in result.steps],
+        citations=[CitationOut.of(c) for c in result.citations],
+        ai_generated=result.ai_generated,
+        provider=result.provider,
+        model=result.model,
+    )

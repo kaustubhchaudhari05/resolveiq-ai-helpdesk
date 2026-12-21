@@ -13,7 +13,7 @@ from httpx import Response
 
 from app.infrastructure.llm.fake import FakeEmbeddingClient, FakeLlmClient
 from app.main import create_app
-from app.modules.knowledge import answering
+from app.modules.knowledge import answering, recommending
 from tests.auth_helpers import make_token, make_validator
 from tests.conftest import FakeDependency, RecordingQueue, make_settings
 
@@ -75,7 +75,12 @@ def run_api(database_url: str, **settings_overrides: object) -> Iterator[Api]:
     queue = RecordingQueue()
     index_queue = RecordingQueue()
     embedder = FakeEmbeddingClient()
-    llm = FakeLlmClient({answering.OPERATION: answering.fake_answer})
+    llm = FakeLlmClient(
+        {
+            answering.OPERATION: answering.fake_answer,
+            recommending.OPERATION: recommending.fake_recommendation,
+        }
+    )
     app = create_app(
         make_settings(database_url=database_url, **settings_overrides),
         redis=FakeDependency(),

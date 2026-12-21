@@ -408,7 +408,7 @@ async def search_knowledge(
     )
 
 
-def _ai_error(error: LlmError, message: str, request_id: str | None) -> AppError:
+def ai_failure(error: LlmError, message: str, request_id: str | None) -> AppError:
     """A stable error for a provider failure; the provider's message is only
     reflected in the log as its code."""
     logger.warning(message, extra={"errorCode": error.code.value, "requestId": request_id})
@@ -424,6 +424,8 @@ class AskRequest(ApiModel):
 
 
 class CitationOut(ApiModel):
+    """A numbered source of an AI answer or recommendation."""
+
     number: int
     document_id: uuid.UUID
     document_title: str
@@ -432,6 +434,19 @@ class CitationOut(ApiModel):
     char_end: int
     # The retrieved chunk text, verbatim (a fact from the document, not AI text).
     excerpt: str
+
+    @classmethod
+    def of(cls, citation: answering.Citation) -> "CitationOut":
+        chunk = citation.chunk
+        return cls(
+            number=citation.number,
+            document_id=chunk.document_id,
+            document_title=chunk.document_title,
+            chunk_index=chunk.chunk_index,
+            char_start=chunk.char_start,
+            char_end=chunk.char_end,
+            excerpt=chunk.text,
+        )
 
 
 class AskResponse(ApiModel):
@@ -470,7 +485,7 @@ async def ask_knowledge(
             request_id=tenant.request_id,
         )
     except LlmError as error:
-        raise _ai_error(error, "knowledge answer failed", tenant.request_id) from None
+        raise ai_failure(error, "knowledge answer failed", tenant.request_id) from None
     # End the transaction (and free the connection) before the slow model call;
     # nothing below touches the database.
     await session.commit()
@@ -479,7 +494,7 @@ async def ask_knowledge(
             llm, body.question, chunks, request_id=tenant.request_id
         )
     except LlmError as error:
-        raise _ai_error(error, "knowledge answer failed", tenant.request_id) from None
+        raise ai_failure(error, "knowledge answer failed", tenant.request_id) from None
     logger.info(
         "knowledge answer completed",
         extra={
@@ -499,16 +514,5 @@ async def ask_knowledge(
         ai_generated=result.ai_generated,
         provider=result.provider,
         model=result.model,
-        citations=[
-            CitationOut(
-                number=c.number,
-                document_id=c.chunk.document_id,
-                document_title=c.chunk.document_title,
-                chunk_index=c.chunk.chunk_index,
-                char_start=c.chunk.char_start,
-                char_end=c.chunk.char_end,
-                excerpt=c.chunk.text,
-            )
-            for c in result.citations
-        ],
+        citations=[CitationOut.of(c) for c in result.citations],
     )
