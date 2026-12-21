@@ -91,6 +91,13 @@ class LlmClient(Protocol):
 MAX_EMBEDDING_DIMENSIONS = 16_000
 
 
+class EmbeddingPurpose(StrEnum):
+    # Text to be found later (document chunks): embedded as it is.
+    DOCUMENT = "document"
+    # A search question: adapters may add the model's query instruction.
+    QUERY = "query"
+
+
 @dataclass(frozen=True)
 class EmbeddingRequest:
     """Vectors for a batch of texts (untrusted content; never logged)."""
@@ -98,6 +105,7 @@ class EmbeddingRequest:
     operation: str
     texts: tuple[str, ...]
     request_id: str | None = None
+    purpose: EmbeddingPurpose = EmbeddingPurpose.DOCUMENT
 
 
 @dataclass(frozen=True)

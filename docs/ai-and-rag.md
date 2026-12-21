@@ -66,6 +66,8 @@ API request.
 | `AI_MAX_INPUT_CHARS` | `20000` | Longer input fails with `LLM_INPUT_TOO_LARGE`; it is never cut silently |
 | `AI_MAX_RETRIES` | `2` | Extra attempts after a timeout, overload or connection failure |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Port = `OLLAMA_PORT` in the root `.env` |
+| `AI_EMBEDDING_QUERY_INSTRUCTION` | none | Put in front of search questions as `Instruct: <instruction>\nQuery: <question>` (instruction-tuned models such as Qwen3-Embedding); documents are embedded as they are |
+| `AI_RETRIEVAL_MIN_SCORE` | `0.6` | Chunks less similar (cosine) to a question are treated as unrelated; model-dependent |
 | `AI_EMBEDDING_MODEL` | none | Embedding model for the knowledge base with `ollama` (`qwen3-embedding:0.6b`); without it indexing fails with `LLM_NOT_CONFIGURED`. Changing it needs a re-index |
 
 ## How a call works
@@ -189,7 +191,8 @@ The worker logs `ai analysis finished` with `analysisId`, `organizationId`,
 
 Staff upload documents that the assistant will later answer from. Each document
 keeps its **extracted text**; a background job splits it into chunks and stores
-an embedding per chunk in pgvector. Retrieval follows.
+an embedding per chunk in pgvector, and search finds the chunks closest to a
+question. Answers with citations follow.
 
 ### Uploading
 
@@ -266,6 +269,34 @@ AI_QUEUE_UNAVAILABLE`. Use it after a failure or after changing
 retrieval only uses chunks whose `embedding_model` is the configured one.
 Re-indexing is not audited (it changes no content). Logs record ids, counts,
 durations and outcomes, never document text.
+
+### Search (retrieval)
+
+`POST /api/v1/knowledge/search` `{query, limit?}` (`knowledge:read`, every
+member) returns `{items: [{documentId, documentTitle, chunkIndex, charStart,
+charEnd, text, score}]}`, best first. `query` is 1 to 1,000 characters (trimmed),
+`limit` 1 to 20 (default 5). It is a POST so the question never appears in a URL.
+
+1. The question is embedded with purpose `query` (with
+   `AI_EMBEDDING_QUERY_INSTRUCTION`, if set), by the API process.
+2. One SQL query (`app/modules/knowledge/retrieval.py`) ranks chunks by cosine
+   distance (`<=>`). Its `WHERE` clause holds every filter: the caller's
+   organization, the document visibilities the caller may see (employees:
+   `EVERYONE` only), `embedding_model` = the configured model, the same vector
+   dimension, and a score of at least `AI_RETRIEVAL_MIN_SCORE`. Ties are broken
+   by document id, then chunk index, so results are deterministic.
+3. An empty list means the knowledge base has nothing relevant; answers (next
+   step) will then say so without calling the LLM.
+
+The threshold was measured with `qwen3-embedding:0.6b` and the query
+instruction: questions scored 0.67–0.87 against the passage that answers them
+and at most 0.54 against unrelated passages, hence `0.6`. Measure again after
+changing the model.
+
+An embedding failure is `503 AI_UNAVAILABLE` (the provider's message is never
+returned). Searches are not audited; the log line `knowledge search completed`
+records the question's length, the number of results, the top score and the
+duration, never the question or chunk text.
 
 Vectors are stored without the pgvector Python package (it needs numpy): a
 small SQLAlchemy type (`app/infrastructure/database/vector.py`) sends and reads

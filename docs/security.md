@@ -230,6 +230,9 @@ failed change leaves no event.
 - The indexing job re-reads the document by its job id inside the database and
   writes results only while the document still holds that id. Re-indexing
   needs `knowledge:manage`; another tenant's document is `404`.
+- Search filters inside the SQL query (organization, visibility, embedding
+  model), never on results afterwards, so another tenant's or a hidden chunk is
+  never even ranked. Search text is not logged.
 
 ## 9. Tests
 
@@ -267,6 +270,10 @@ malformed, encrypted and oversized PDFs).
 (chunks per organization, a chunk whose organization differs from its
 document's is rejected, deleted and replaced jobs, failures, logs without text)
 and re-index permissions and tenant scope.
+`backend/tests/integration/test_knowledge_search.py` covers search across
+organizations, employee visibility (including a visibility change), deleted
+documents, chunks of another embedding model, the relevance threshold and logs
+without question or chunk text.
 
 `backend/tests/integration/test_audit.py` covers:
 

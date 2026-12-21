@@ -2,6 +2,7 @@
 
 from app.infrastructure.llm.base import (
     EmbeddingClient,
+    EmbeddingPurpose,
     EmbeddingRequest,
     EmbeddingResult,
     LlmClient,
@@ -14,6 +15,7 @@ from app.infrastructure.llm.factory import create_embedding_client, create_llm_c
 
 __all__ = [
     "EmbeddingClient",
+    "EmbeddingPurpose",
     "EmbeddingRequest",
     "EmbeddingResult",
     "LlmClient",

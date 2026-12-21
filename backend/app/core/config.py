@@ -70,6 +70,14 @@ class Settings(BaseSettings):
     # Optional: without it, indexing fails with LLM_NOT_CONFIGURED and the rest of
     # the app keeps working. Changing it means re-indexing the documents.
     ai_embedding_model: str | None = Field(default=None, min_length=1, max_length=200)
+    # Instruction put in front of search questions (not documents) for
+    # instruction-tuned embedding models: "Instruct: <this>\nQuery: <question>".
+    # Empty = questions are embedded as they are.
+    ai_embedding_query_instruction: str | None = Field(default=None, min_length=1, max_length=500)
+    # Chunks whose cosine similarity to the question is below this are treated
+    # as unrelated. Depends on the embedding model; 0.6 measured for
+    # qwen3-embedding:0.6b (related questions 0.67-0.87, unrelated <= 0.54).
+    ai_retrieval_min_score: float = Field(default=0.6, ge=-1, le=1)
 
     @field_validator("database_url")
     @classmethod
@@ -85,7 +93,9 @@ class Settings(BaseSettings):
             raise ValueError("must start with redis:// or rediss://")
         return value
 
-    @field_validator("ai_model", "ai_embedding_model", mode="before")
+    @field_validator(
+        "ai_model", "ai_embedding_model", "ai_embedding_query_instruction", mode="before"
+    )
     @classmethod
     def _blank_model_is_none(cls, value: object) -> object:
         if isinstance(value, str):

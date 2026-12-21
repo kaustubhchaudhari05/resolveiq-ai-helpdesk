@@ -5,9 +5,11 @@ read (`knowledge:read`); without `knowledge:read_all` only EVERYONE documents
 exist for them: hidden documents are left out of lists and are 404 when asked for.
 
 After an upload the document is indexed (chunks + embeddings) by a background
-job; `indexStatus` shows how far it got.
+job; `indexStatus` shows how far it got. Search ranks the chunks of documents
+the caller may read.
 """
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Annotated, Any
@@ -21,12 +23,14 @@ from starlette.datastructures import FormData, UploadFile
 
 from app.api.dependencies.ai import DatabaseDep
 from app.api.dependencies.database import DbSession
-from app.api.dependencies.knowledge import IndexDispatcherDep
+from app.api.dependencies.knowledge import EmbedderDep, IndexDispatcherDep
 from app.api.dependencies.tenancy import TenantContext, require
 from app.api.schemas import ApiModel, UserOut
+from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.permissions import Permission
-from app.modules.knowledge import indexing, service
+from app.infrastructure.llm import LlmError
+from app.modules.knowledge import indexing, retrieval, service
 from app.modules.knowledge.extraction import (
     MAX_FILE_BYTES,
     TITLE_MAX_LENGTH,
@@ -44,6 +48,7 @@ from app.modules.knowledge.repository import KnowledgeDocumentRepository
 from app.modules.users.repository import UserDirectory, UserRepository
 
 router = APIRouter(tags=["knowledge"])
+logger = logging.getLogger("app.knowledge")
 
 # Room for the multipart boundaries and the small form fields around the file.
 MAX_UPLOAD_REQUEST_BYTES = MAX_FILE_BYTES + 64 * 1024
@@ -331,3 +336,72 @@ async def reindex_document(
             503, "AI_QUEUE_UNAVAILABLE", "Indexing is unavailable right now. Try again later."
         )
     return out
+
+
+class SearchRequest(ApiModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: Annotated[str, Field(min_length=1, max_length=retrieval.MAX_QUERY_CHARS)]
+    limit: Annotated[int, Field(ge=1, le=retrieval.MAX_LIMIT)] = retrieval.DEFAULT_LIMIT
+
+
+class SearchHitOut(ApiModel):
+    document_id: uuid.UUID
+    document_title: str
+    chunk_index: int
+    char_start: int
+    char_end: int
+    text: str
+    score: float
+
+
+class SearchResultOut(ApiModel):
+    items: list[SearchHitOut]
+
+
+@router.post("/knowledge/search", response_model=SearchResultOut)
+async def search_knowledge(
+    body: SearchRequest,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(require(Permission.KNOWLEDGE_READ))],
+    session: DbSession,
+    embedder: EmbedderDep,
+) -> SearchResultOut:
+    """The chunks most similar to the question, best first, from documents the
+    caller may read (employees: EVERYONE documents only) and only those at least
+    AI_RETRIEVAL_MIN_SCORE similar; an empty list means nothing relevant. POST
+    keeps the question out of URLs. Not audited; logs never contain the text."""
+    settings: Settings = request.app.state.settings
+    try:
+        chunks = await retrieval.retrieve(
+            session,
+            embedder,
+            tenant.organization_id,
+            visible_visibilities(tenant.can(Permission.KNOWLEDGE_READ_ALL)),
+            body.query,
+            limit=body.limit,
+            min_score=settings.ai_retrieval_min_score,
+            request_id=tenant.request_id,
+        )
+    except LlmError as error:
+        logger.warning(
+            "knowledge search failed",
+            extra={"errorCode": error.code.value, "requestId": tenant.request_id},
+        )
+        raise AppError(
+            503, "AI_UNAVAILABLE", "Knowledge search is unavailable right now. Try again later."
+        ) from None
+    return SearchResultOut(
+        items=[
+            SearchHitOut(
+                document_id=c.document_id,
+                document_title=c.document_title,
+                chunk_index=c.chunk_index,
+                char_start=c.char_start,
+                char_end=c.char_end,
+                text=c.text,
+                score=round(c.score, 4),
+            )
+            for c in chunks
+        ]
+    )

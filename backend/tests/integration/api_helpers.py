@@ -11,6 +11,7 @@ from typing import Any, cast
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from app.infrastructure.llm.fake import FakeEmbeddingClient
 from app.main import create_app
 from tests.auth_helpers import make_token, make_validator
 from tests.conftest import FakeDependency, RecordingQueue, make_settings
@@ -45,6 +46,8 @@ class Api:
     queue: RecordingQueue = field(default_factory=RecordingQueue)
     # Knowledge indexing jobs (job ids), likewise.
     index_queue: RecordingQueue = field(default_factory=RecordingQueue)
+    # Embeds search questions; set `fail_with` to simulate a provider failure.
+    embedder: FakeEmbeddingClient = field(default_factory=FakeEmbeddingClient)
 
     def call(
         self, method: str, path: str, user: str, org: str | None = None, **kwargs: Any
@@ -63,19 +66,21 @@ class Api:
         return {m["username"]: m for m in response.json()["items"]}
 
 
-def run_api(database_url: str) -> Iterator[Api]:
+def run_api(database_url: str, **settings_overrides: object) -> Iterator[Api]:
     """App on the (migrated) test database with the standard users and organizations."""
     queue = RecordingQueue()
     index_queue = RecordingQueue()
+    embedder = FakeEmbeddingClient()
     app = create_app(
-        make_settings(database_url=database_url),
+        make_settings(database_url=database_url, **settings_overrides),
         redis=FakeDependency(),
         token_validator=make_validator(),
         analysis_queue=queue,
         index_queue=index_queue,
+        embedder=embedder,
     )
     with TestClient(app) as client:
-        api = Api(client, "", "", queue, index_queue)
+        api = Api(client, "", "", queue, index_queue, embedder)
         for name in USERS:  # users exist after their first request
             assert api.call("GET", "/me", name).status_code == 200
         for name, slug, admin in (("Acme", "acme", "alice"), ("Globex", "globex", "oscar")):

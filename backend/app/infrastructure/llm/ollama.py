@@ -20,6 +20,7 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.infrastructure.llm.base import (
+    EmbeddingPurpose,
     EmbeddingRequest,
     EmbeddingResult,
     LlmError,
@@ -226,12 +227,14 @@ class OllamaEmbeddingClient:
         timeout_seconds: float,
         max_retries: int,
         batch_size: int = 16,
+        query_instruction: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         sleep: Sleep = asyncio.sleep,
     ) -> None:
         self._model = model
         self._max_retries = max_retries
         self._batch_size = batch_size
+        self._query_instruction = query_instruction
         self._sleep = sleep
         self._http = httpx.AsyncClient(
             base_url=base_url,
@@ -252,9 +255,10 @@ class OllamaEmbeddingClient:
         attempts = 0
         vectors: list[tuple[float, ...]] = []
         input_tokens: int | None = 0
+        texts = self._texts(request)
         try:
-            for first in range(0, len(request.texts), self._batch_size):
-                batch = request.texts[first : first + self._batch_size]
+            for first in range(0, len(texts), self._batch_size):
+                batch = texts[first : first + self._batch_size]
                 batch_vectors, tokens, batch_attempts = await self._embed_batch(batch)
                 attempts += batch_attempts
                 if vectors and len(batch_vectors[0]) != len(vectors[0]):
@@ -291,6 +295,15 @@ class OllamaEmbeddingClient:
             input_tokens=result.input_tokens,
         )
         return result
+
+    def _texts(self, request: EmbeddingRequest) -> tuple[str, ...]:
+        if request.purpose is EmbeddingPurpose.QUERY and self._query_instruction:
+            # Instruction-tuned embedding models (e.g. Qwen3-Embedding) expect
+            # this form for queries; documents are embedded as they are.
+            return tuple(
+                f"Instruct: {self._query_instruction}\nQuery: {text}" for text in request.texts
+            )
+        return request.texts
 
     async def _embed_batch(
         self, texts: tuple[str, ...]

@@ -20,6 +20,7 @@ from app.core.logging import configure_logging
 from app.core.security import TokenValidator
 from app.infrastructure.database import Database
 from app.infrastructure.keycloak import JwksClient
+from app.infrastructure.llm import EmbeddingClient, create_embedding_client
 from app.infrastructure.redis import RedisClient
 from app.infrastructure.tasks.celery_app import (
     CeleryAnalysisQueue,
@@ -42,10 +43,11 @@ def create_app(
     token_validator: TokenValidator | None = None,
     analysis_queue: AnalysisQueue | None = None,
     index_queue: IndexQueue | None = None,
+    embedder: EmbeddingClient | None = None,
 ) -> FastAPI:
-    """Build the app. `database`, `redis`, `token_validator`, `analysis_queue` and
-    `index_queue` default to real clients created from settings; tests pass fakes.
-    Resources are opened at startup and closed at shutdown."""
+    """Build the app. `database`, `redis`, `token_validator`, `analysis_queue`,
+    `index_queue` and `embedder` default to real clients created from settings;
+    tests pass fakes. Resources are opened at startup and closed at shutdown."""
     settings = settings or load_settings()
 
     @asynccontextmanager
@@ -58,6 +60,8 @@ def create_app(
         app.state.index_queue = index_queue or CeleryIndexQueue(
             create_celery(settings.redis_url.get_secret_value())
         )
+        # Embeds search questions (documents are embedded by the worker).
+        app.state.embedder = embedder or create_embedding_client(settings)
         jwks_client = None
         if token_validator is None:
             jwks_client = JwksClient(settings.jwks_url)
@@ -73,6 +77,7 @@ def create_app(
             await app.state.redis.close()
             app.state.analysis_queue.close()
             app.state.index_queue.close()
+            await app.state.embedder.aclose()
             if jwks_client is not None:
                 await jwks_client.aclose()
 

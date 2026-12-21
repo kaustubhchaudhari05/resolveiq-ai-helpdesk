@@ -9,8 +9,9 @@ from typing import Any
 import httpx
 import pytest
 
+from app.core.config import ConfigError
 from app.infrastructure.database.vector import from_pgvector_text, to_pgvector_text
-from app.infrastructure.llm import EmbeddingRequest, LlmError, LlmErrorCode
+from app.infrastructure.llm import EmbeddingPurpose, EmbeddingRequest, LlmError, LlmErrorCode
 from app.infrastructure.llm.base import MAX_EMBEDDING_DIMENSIONS, check_vectors
 from app.infrastructure.llm.factory import create_embedding_client
 from app.infrastructure.llm.fake import FakeEmbeddingClient, fake_embedding
@@ -135,7 +136,11 @@ class Sleeps:
 
 
 def ollama(
-    server: FakeOllamaEmbed, *, max_retries: int = 2, batch_size: int = 16
+    server: FakeOllamaEmbed,
+    *,
+    max_retries: int = 2,
+    batch_size: int = 16,
+    query_instruction: str | None = None,
 ) -> tuple[OllamaEmbeddingClient, Sleeps]:
     sleeps = Sleeps()
     client = OllamaEmbeddingClient(
@@ -144,6 +149,7 @@ def ollama(
         timeout_seconds=30,
         max_retries=max_retries,
         batch_size=batch_size,
+        query_instruction=query_instruction,
         transport=httpx.MockTransport(server.handler),
         sleep=sleeps,
     )
@@ -162,6 +168,34 @@ async def test_ollama_embeds_in_batches_without_truncation() -> None:
     assert result.dimensions == 3
     assert result.input_tokens == 21
     assert (result.provider, result.model) == ("ollama", MODEL)
+    await client.aclose()
+
+
+async def test_ollama_adds_the_instruction_to_queries_only() -> None:
+    server = FakeOllamaEmbed(embed_response, embed_response, embed_response)
+    client, _ = ollama(server, query_instruction="Find passages that answer it")
+    plain, _ = ollama(FakeOllamaEmbed(embed_response))
+
+    await client.embed(request("reset vpn"))
+    await client.embed(
+        EmbeddingRequest(operation="q", texts=("reset vpn",), purpose=EmbeddingPurpose.QUERY)
+    )
+
+    assert server.bodies[0]["input"] == ["reset vpn"]
+    assert server.bodies[1]["input"] == ["Instruct: Find passages that answer it\nQuery: reset vpn"]
+    await client.aclose()
+    await plain.aclose()
+
+
+async def test_ollama_without_instruction_embeds_queries_as_they_are() -> None:
+    server = FakeOllamaEmbed(embed_response)
+    client, _ = ollama(server)
+
+    await client.embed(
+        EmbeddingRequest(operation="q", texts=("reset vpn",), purpose=EmbeddingPurpose.QUERY)
+    )
+
+    assert server.bodies[0]["input"] == ["reset vpn"]
     await client.aclose()
 
 
@@ -284,6 +318,16 @@ async def test_ollama_without_embedding_model_fails_safely() -> None:
         await client.embed(request("a"))
     assert error.value.code is LlmErrorCode.NOT_CONFIGURED
     await client.aclose()
+
+
+def test_retrieval_settings() -> None:
+    defaults = make_settings()
+    assert defaults.ai_retrieval_min_score == 0.6
+    assert defaults.ai_embedding_query_instruction is None
+    assert make_settings(ai_embedding_query_instruction="  ").ai_embedding_query_instruction is None
+    for bad in (1.5, -1.5):
+        with pytest.raises(ConfigError, match="AI_RETRIEVAL_MIN_SCORE"):
+            make_settings(ai_retrieval_min_score=bad)
 
 
 # --- pgvector text format --------------------------------------------------------

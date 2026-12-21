@@ -39,4 +39,5 @@ def create_embedding_client(settings: Settings) -> EmbeddingClient:
                 model=settings.ai_embedding_model,
                 timeout_seconds=settings.ai_timeout_seconds,
                 max_retries=settings.ai_max_retries,
+                query_instruction=settings.ai_embedding_query_instruction,
             )
