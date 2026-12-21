@@ -16,6 +16,8 @@ export function AppNav() {
         Tickets
       </NavLink>
       <NavLink to="/tickets/new">New ticket</NavLink>
+      <NavLink to="/knowledge">Knowledge</NavLink>
+      <NavLink to="/ask">Ask</NavLink>
     </nav>
   );
 }

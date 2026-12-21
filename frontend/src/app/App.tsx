@@ -4,6 +4,9 @@ import { AppHeader } from "../components/AppHeader.tsx";
 import { AuthProvider } from "../features/auth/AuthProvider.tsx";
 import { useAuth } from "../features/auth/authContext.ts";
 import type { AuthClient } from "../features/auth/authClient.ts";
+import { AskPage } from "../features/knowledge/AskPage.tsx";
+import { KnowledgeDocumentPage } from "../features/knowledge/KnowledgeDocumentPage.tsx";
+import { KnowledgeListPage } from "../features/knowledge/KnowledgeListPage.tsx";
 import { CurrentOrganization } from "../features/organizations/CurrentOrganization.tsx";
 import { OrganizationProvider } from "../features/organizations/OrganizationProvider.tsx";
 import { RequireOrganization } from "../features/organizations/RequireOrganization.tsx";
@@ -21,6 +24,9 @@ function HomePage() {
         </Link>
         <Link className="button button--primary" to="/tickets/new">
           New ticket
+        </Link>
+        <Link className="button" to="/ask">
+          Ask the knowledge base
         </Link>
       </p>
     </>
@@ -64,6 +70,9 @@ function AppRoutes() {
               <Route path="/tickets" element={<TicketListPage />} />
               <Route path="/tickets/new" element={<TicketCreatePage />} />
               <Route path="/tickets/:number" element={<TicketDetailPage />} />
+              <Route path="/knowledge" element={<KnowledgeListPage />} />
+              <Route path="/knowledge/:documentId" element={<KnowledgeDocumentPage />} />
+              <Route path="/ask" element={<AskPage />} />
               <Route path="*" element={<PageNotFound />} />
             </Routes>
           )}

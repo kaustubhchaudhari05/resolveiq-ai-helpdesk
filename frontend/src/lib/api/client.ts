@@ -43,6 +43,7 @@ export class ApiError extends Error {
 
 export interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** Sent as JSON, or as multipart form data when a FormData. */
   body?: unknown;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -109,7 +110,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (organizationId !== undefined) headers[ORGANIZATION_HEADER] = organizationId;
   const init: RequestInit = { method, headers, signal: combinedSignal, credentials: "same-origin" };
-  if (body !== undefined) {
+  if (body instanceof FormData) {
+    // The browser sets the multipart Content-Type with its boundary.
+    init.body = body;
+  } else if (body !== undefined) {
     headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }

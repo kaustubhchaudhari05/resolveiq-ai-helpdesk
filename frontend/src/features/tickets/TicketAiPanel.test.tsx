@@ -20,7 +20,7 @@ import {
   pageOf,
 } from "../../test/ticketFixtures.ts";
 import { applicableFields, failureMessage } from "./TicketAiPanel.tsx";
-import { FAST_POLL_MS, pollDelay, SLOW_POLL_MS } from "./useTicketAnalysis.ts";
+import { FAST_POLL_MS, pollDelay, SLOW_POLL_MS } from "../../hooks/usePollWhile.ts";
 
 vi.mock("../../services/ticketService.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/ticketService.ts")>()),

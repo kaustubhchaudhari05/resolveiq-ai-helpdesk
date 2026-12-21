@@ -46,6 +46,18 @@ describe("apiRequest", () => {
     expect(init?.headers).toMatchObject({ "Content-Type": "application/json" });
   });
 
+  it("sends form data as is and leaves the content type to the browser", async () => {
+    const fetchMock = stubFetch(() => Promise.resolve(jsonResponse({ ok: true }, 201)));
+    const form = new FormData();
+    form.append("title", "Printer");
+
+    await apiRequest("/things", { method: "POST", body: form });
+
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect(init?.body).toBe(form);
+    expect(init?.headers).not.toHaveProperty("Content-Type");
+  });
+
   it("returns undefined for an empty 204 response", async () => {
     stubFetch(() => Promise.resolve(new Response(null, { status: 204 })));
 

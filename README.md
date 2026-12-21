@@ -229,13 +229,19 @@ Pages (React Router, real URLs, so reload, back and links work):
 | `/tickets` | Ticket list; filters, sort and page are kept in the URL (`?status=OPEN&page=2`) |
 | `/tickets/new` | Create a ticket |
 | `/tickets/:number` | Ticket detail: status buttons, AI suggestions (staff), staff fields, comments, history |
+| `/knowledge` | Knowledge documents (employees: shared with everyone only); staff upload here; `?page=2` |
+| `/knowledge/:documentId` | Document details and extracted text; staff edit title/visibility, re-index, delete |
+| `/ask` | Ask the knowledge base; the answer is marked AI-generated and lists its sources |
 
 - Status buttons come from the ticket's `availableTransitions`, so the workflow
   rules live only in the backend.
 - Controls are shown or hidden by role (staff = `ORG_ADMIN`/`SUPPORT_AGENT`)
   for convenience only; the backend enforces every permission.
-- Switching organization on a ticket page goes back to `/tickets`: ticket
-  numbers belong to one organization.
+- Switching organization on a ticket or knowledge page goes back to
+  `/tickets` or `/knowledge`: ticket numbers and document ids belong to one
+  organization.
+- Index status and AI analyses refresh by themselves while they run (every 3 s
+  for the first minute, then every 10 s).
 - Ticket and comment text is rendered as plain text, never as HTML.
 - AI suggestions need the worker (see Quick start step 4); see
   [docs/ai-and-rag.md](docs/ai-and-rag.md#in-the-browser).

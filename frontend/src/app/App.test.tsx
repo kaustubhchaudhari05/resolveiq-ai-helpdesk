@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { pathAfterSwitch } from "../features/organizations/OrganizationSwitcher.tsx";
 import { SELECTED_ORGANIZATION_KEY } from "../features/organizations/selection.ts";
 import { ApiError } from "../lib/api/client.ts";
 import { getCurrentOrganization, getMe } from "../services/meService.ts";
@@ -220,6 +221,15 @@ describe("App", () => {
     ).toBeInTheDocument();
     expect(window.location.pathname).toBe("/tickets");
     expect(listTickets).toHaveBeenCalledWith(GLOBEX, expect.anything(), expect.any(AbortSignal));
+  });
+
+  it("leaves organization-specific pages when switching", () => {
+    expect(pathAfterSwitch("/tickets/5")).toBe("/tickets");
+    expect(pathAfterSwitch("/tickets?page=2")).toBe("/tickets");
+    expect(pathAfterSwitch("/knowledge/dddddddd-0000-0000-0000-000000000001")).toBe("/knowledge");
+    expect(pathAfterSwitch("/knowledge")).toBe("/knowledge");
+    expect(pathAfterSwitch("/ask")).toBeNull();
+    expect(pathAfterSwitch("/")).toBeNull();
   });
 
   it("shows a not-found page for unknown paths", async () => {

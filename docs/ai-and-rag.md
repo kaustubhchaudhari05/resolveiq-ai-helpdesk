@@ -332,6 +332,20 @@ The log line `knowledge answer completed` holds status, lengths, counts, model
 and duration only. With `AI_PROVIDER=fake` the answer quotes the first line of
 source 1 and cites it.
 
+### Knowledge pages in the browser
+
+`/knowledge` lists documents (staff upload there: file, optional title,
+visibility; the file type and 10 MB limit are checked before sending, the
+server checks again). `/knowledge/:documentId` shows the extracted text and the
+index status, which refreshes by itself while indexing runs; staff can edit
+title and visibility, re-index and delete (after a confirmation). `/ask` sends
+one question and shows only the latest answer. A model answer is drawn like the
+AI suggestions panel (dashed border, "AI-generated · check the sources") and
+lists its sources with the document text quoted word for word and a link to the
+document; a fixed "not covered" answer is shown plainly, without the AI label.
+The browser waits up to 3 minutes for an answer (a cold model on a CPU can take
+over a minute). Answers are rendered as plain text, never as HTML.
+
 ### Ticket resolution recommendations
 
 `POST /api/v1/tickets/{number}/recommendations` (staff, `ai:request`) returns
