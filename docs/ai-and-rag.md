@@ -66,6 +66,7 @@ API request.
 | `AI_MAX_INPUT_CHARS` | `20000` | Longer input fails with `LLM_INPUT_TOO_LARGE`; it is never cut silently |
 | `AI_MAX_RETRIES` | `2` | Extra attempts after a timeout, overload or connection failure |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Port = `OLLAMA_PORT` in the root `.env` |
+| `AI_EMBEDDING_MODEL` | none | Embedding model for the knowledge base with `ollama` (`qwen3-embedding:0.6b`); without it indexing fails with `LLM_NOT_CONFIGURED`. Changing it needs a re-index |
 
 ## How a call works
 
@@ -186,8 +187,9 @@ The worker logs `ai analysis finished` with `analysisId`, `organizationId`,
 
 ## Knowledge base
 
-Staff upload documents that the assistant will later answer from. Step 1 stores
-each document's **extracted text**; chunking, embeddings and retrieval follow.
+Staff upload documents that the assistant will later answer from. Each document
+keeps its **extracted text**; a background job splits it into chunks and stores
+an embedding per chunk in pgvector. Retrieval follows.
 
 ### Uploading
 
@@ -222,6 +224,54 @@ inside a document stay plain data.
   `knowledge:manage`. Deleting removes the document for good.
 - Uploads, changes and deletions are audited (`knowledge_document.*`) with
   metadata only, never the text.
+
+### Indexing (chunks and embeddings)
+
+After an upload is committed, the job `knowledge.index_document` is queued on
+the same Celery worker as ticket analysis. Documents show `indexStatus`
+(`PENDING` → `RUNNING` → `READY` or `FAILED`), `indexErrorCode` and
+`chunkCount`.
+
+1. **Chunking** (`app/modules/knowledge/chunking.py`, pure and deterministic):
+   paragraphs (text between blank lines) are joined up to 1,000 characters; a
+   longer paragraph is cut at the last sentence end, else the last space, else
+   hard. Every chunk but the first starts up to 150 characters earlier (at a
+   word), so text on a boundary is in both. Each chunk stores `char_start` /
+   `char_end`: its text is exactly that slice of the document, for citations.
+2. **Embedding**: `EmbeddingClient` (`app/infrastructure/llm/`), next to the
+   text-generation interface. The fake client gives deterministic word-based
+   vectors (tests and `AI_PROVIDER=fake`); the Ollama client calls
+   `POST /api/embed` in batches of 16 with `truncate: false` (input is never
+   silently cut), the same timeout and retries, and validates every vector
+   (count, one dimension, finite, not all zero).
+3. **Storing**: `knowledge_chunks` (`text`, offsets, `embedding` as an unsized
+   pgvector `vector`, `embedding_model`). The old chunks are replaced in one
+   transaction. Chunks reference their document together with its
+   organization, so they cannot belong to another tenant, and they are deleted
+   with the document. Who may read a chunk is decided by its document (joined
+   in every query), so a visibility change applies at once.
+
+The embedding calls happen between two short transactions. Each request for
+indexing gives the document a new job id, and only the job holding it may
+start or finish, so a job delivered twice, a job whose document was deleted,
+or a replaced job changes nothing. If the queue is down the document becomes
+`FAILED` with `AI_QUEUE_UNAVAILABLE`; embedding failures store their `LLM_*`
+code. A failed run keeps the chunks of the last successful one.
+
+`POST /knowledge/documents/{id}/reindex` (`knowledge:manage`) queues a new run:
+`202`, or `409 INDEX_IN_PROGRESS` while one is pending or running (after 15
+minutes a stuck run counts as abandoned and is replaced), or `503
+AI_QUEUE_UNAVAILABLE`. Use it after a failure or after changing
+`AI_EMBEDDING_MODEL`: vectors of different models are not comparable, so
+retrieval only uses chunks whose `embedding_model` is the configured one.
+Re-indexing is not audited (it changes no content). Logs record ids, counts,
+durations and outcomes, never document text.
+
+Vectors are stored without the pgvector Python package (it needs numpy): a
+small SQLAlchemy type (`app/infrastructure/database/vector.py`) sends and reads
+pgvector's text form. Similarity search is exact for now (filtered by
+organization and model); an approximate HNSW index can be added when knowledge
+bases grow.
 
 ## Safety rules
 

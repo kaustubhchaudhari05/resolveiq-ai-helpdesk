@@ -1,8 +1,11 @@
-"""Adapter for a local open-source model served by Ollama (POST /api/chat).
+"""Adapters for local open-source models served by Ollama.
 
-Structured output: the Pydantic schema is sent as `format`, so Ollama constrains
-generation to JSON of that shape; the answer is still validated here, because
-model output is untrusted.
+Structured output (POST /api/chat): the Pydantic schema is sent as `format`, so
+Ollama constrains generation to JSON of that shape; the answer is still validated
+here, because model output is untrusted.
+
+Embeddings (POST /api/embed): batches of texts; input is never truncated, and
+the vectors are validated before use.
 """
 
 import asyncio
@@ -17,12 +20,15 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.infrastructure.llm.base import (
+    EmbeddingRequest,
+    EmbeddingResult,
     LlmError,
     LlmErrorCode,
     StructuredRequest,
     StructuredResult,
+    check_vectors,
 )
-from app.infrastructure.llm.observability import log_llm_call
+from app.infrastructure.llm.observability import log_embedding_call, log_llm_call
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -161,32 +167,37 @@ class OllamaClient:
         }
 
     async def _post_chat(self, body: dict[str, Any]) -> dict[str, Any]:
-        try:
-            response = await self._http.post("/api/chat", json=body)
-        except httpx.TimeoutException:
-            raise LlmError(LlmErrorCode.TIMEOUT) from None
-        except httpx.TransportError:
-            raise LlmError(LlmErrorCode.UNAVAILABLE) from None
-
-        status = response.status_code
-        if status == 429:
-            raise LlmError(LlmErrorCode.RATE_LIMITED)
-        if status >= 500:
-            raise LlmError(LlmErrorCode.UNAVAILABLE)
-        if status >= 400:
-            # 404: the model has not been pulled. Other 4xx: a request this
-            # adapter should not send. Neither improves with a retry.
-            raise LlmError(LlmErrorCode.NOT_CONFIGURED, f"provider rejected the request ({status})")
-        try:
-            data = response.json()
-        except ValueError:
-            raise LlmError(LlmErrorCode.INVALID_OUTPUT) from None
-        if not isinstance(data, dict):
-            raise LlmError(LlmErrorCode.INVALID_OUTPUT)
-        return data
+        return await _post_json(self._http, "/api/chat", body)
 
     async def aclose(self) -> None:
         await self._http.aclose()
+
+
+async def _post_json(http: httpx.AsyncClient, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    """POST and return the JSON object, mapping failures to stable error codes."""
+    try:
+        response = await http.post(path, json=body)
+    except httpx.TimeoutException:
+        raise LlmError(LlmErrorCode.TIMEOUT) from None
+    except httpx.TransportError:
+        raise LlmError(LlmErrorCode.UNAVAILABLE) from None
+
+    status = response.status_code
+    if status == 429:
+        raise LlmError(LlmErrorCode.RATE_LIMITED)
+    if status >= 500:
+        raise LlmError(LlmErrorCode.UNAVAILABLE)
+    if status >= 400:
+        # 404: the model has not been pulled. Other 4xx: a request this
+        # adapter should not send. Neither improves with a retry.
+        raise LlmError(LlmErrorCode.NOT_CONFIGURED, f"provider rejected the request ({status})")
+    try:
+        data = response.json()
+    except ValueError:
+        raise LlmError(LlmErrorCode.INVALID_OUTPUT) from None
+    if not isinstance(data, dict):
+        raise LlmError(LlmErrorCode.INVALID_OUTPUT)
+    return data
 
 
 def _parse_answer(data: dict[str, Any], schema: type[T]) -> T:
@@ -201,6 +212,109 @@ def _parse_answer(data: dict[str, Any], schema: type[T]) -> T:
         return schema.model_validate(json.loads(content))
     except (ValueError, ValidationError):
         raise LlmError(LlmErrorCode.INVALID_OUTPUT) from None
+
+
+class OllamaEmbeddingClient:
+    """POST /api/embed in batches of `batch_size` texts, with the same timeout,
+    retry and logging rules as the chat adapter."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        timeout_seconds: float,
+        max_retries: int,
+        batch_size: int = 16,
+        transport: httpx.AsyncBaseTransport | None = None,
+        sleep: Sleep = asyncio.sleep,
+    ) -> None:
+        self._model = model
+        self._max_retries = max_retries
+        self._batch_size = batch_size
+        self._sleep = sleep
+        self._http = httpx.AsyncClient(
+            base_url=base_url,
+            timeout=httpx.Timeout(timeout_seconds, connect=CONNECT_TIMEOUT_SECONDS),
+            transport=transport,
+        )
+
+    @property
+    def provider(self) -> str:
+        return OLLAMA_PROVIDER
+
+    @property
+    def model(self) -> str:
+        return self._model
+
+    async def embed(self, request: EmbeddingRequest) -> EmbeddingResult:
+        started = time.perf_counter()
+        attempts = 0
+        vectors: list[tuple[float, ...]] = []
+        input_tokens: int | None = 0
+        try:
+            for first in range(0, len(request.texts), self._batch_size):
+                batch = request.texts[first : first + self._batch_size]
+                batch_vectors, tokens, batch_attempts = await self._embed_batch(batch)
+                attempts += batch_attempts
+                if vectors and len(batch_vectors[0]) != len(vectors[0]):
+                    raise LlmError(LlmErrorCode.INVALID_OUTPUT)
+                vectors.extend(batch_vectors)
+                input_tokens = (
+                    None if tokens is None or input_tokens is None else input_tokens + tokens
+                )
+        except LlmError as error:
+            log_embedding_call(
+                request,
+                provider=self.provider,
+                model=self.model,
+                duration_ms=_elapsed_ms(started),
+                attempts=max(attempts, 1),
+                error_code=error.code,
+            )
+            raise
+        duration_ms = _elapsed_ms(started)
+        result = EmbeddingResult(
+            vectors=tuple(vectors),
+            provider=self.provider,
+            model=self.model,
+            duration_ms=duration_ms,
+            input_tokens=input_tokens if vectors else None,
+        )
+        log_embedding_call(
+            request,
+            provider=self.provider,
+            model=self.model,
+            duration_ms=duration_ms,
+            attempts=attempts,
+            dimensions=result.dimensions,
+            input_tokens=result.input_tokens,
+        )
+        return result
+
+    async def _embed_batch(
+        self, texts: tuple[str, ...]
+    ) -> tuple[tuple[tuple[float, ...], ...], int | None, int]:
+        body = {
+            "model": self._model,
+            "input": list(texts),
+            # Refuse over-long input instead of silently embedding only its start.
+            "truncate": False,
+        }
+        attempts = 0
+        while True:
+            attempts += 1
+            try:
+                data = await _post_json(self._http, "/api/embed", body)
+                vectors = check_vectors(data.get("embeddings"), len(texts))
+                return vectors, _optional_int(data.get("prompt_eval_count")), attempts
+            except LlmError as error:
+                if not error.retryable or attempts > self._max_retries:
+                    raise
+                await self._sleep(backoff_seconds(attempts))
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
 
 
 def _optional_int(value: object) -> int | None:

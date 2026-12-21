@@ -4,6 +4,7 @@ Business code asks for a structured result and gets a validated Pydantic object
 back. Which model produced it, and how, stays inside the adapters.
 """
 
+import math
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Generic, Protocol, TypeVar
@@ -82,3 +83,75 @@ class LlmClient(Protocol):
         ...
 
     async def aclose(self) -> None: ...
+
+
+# --- embeddings ----------------------------------------------------------------------
+
+# pgvector's limit for the `vector` type.
+MAX_EMBEDDING_DIMENSIONS = 16_000
+
+
+@dataclass(frozen=True)
+class EmbeddingRequest:
+    """Vectors for a batch of texts (untrusted content; never logged)."""
+
+    operation: str
+    texts: tuple[str, ...]
+    request_id: str | None = None
+
+
+@dataclass(frozen=True)
+class EmbeddingResult:
+    # One vector per input text, in input order, all of the same length.
+    vectors: tuple[tuple[float, ...], ...]
+    provider: str
+    model: str
+    duration_ms: int
+    input_tokens: int | None = None
+
+    @property
+    def dimensions(self) -> int:
+        return len(self.vectors[0]) if self.vectors else 0
+
+
+class EmbeddingClient(Protocol):
+    """Vectors from different models are not comparable: callers store `model`
+    with every vector and only compare vectors of the same model."""
+
+    @property
+    def provider(self) -> str: ...
+
+    @property
+    def model(self) -> str: ...
+
+    async def embed(self, request: EmbeddingRequest) -> EmbeddingResult:
+        """Return one vector per text, or raise LlmError."""
+        ...
+
+    async def aclose(self) -> None: ...
+
+
+def check_vectors(vectors: object, count: int) -> tuple[tuple[float, ...], ...]:
+    """Validate provider output: `count` non-empty, non-zero vectors of finite
+    numbers, all of one length. Raises LlmError(INVALID_OUTPUT) otherwise."""
+    if not isinstance(vectors, list | tuple) or len(vectors) != count:
+        raise LlmError(LlmErrorCode.INVALID_OUTPUT)
+    checked: list[tuple[float, ...]] = []
+    for vector in vectors:
+        if not isinstance(vector, list | tuple) or not 0 < len(vector) <= MAX_EMBEDDING_DIMENSIONS:
+            raise LlmError(LlmErrorCode.INVALID_OUTPUT)
+        values: list[float] = []
+        for value in vector:
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                raise LlmError(LlmErrorCode.INVALID_OUTPUT)
+            number = float(value)
+            if not math.isfinite(number):
+                raise LlmError(LlmErrorCode.INVALID_OUTPUT)
+            values.append(number)
+        if not any(values):
+            # Cosine distance to a zero vector is undefined.
+            raise LlmError(LlmErrorCode.INVALID_OUTPUT)
+        checked.append(tuple(values))
+    if checked and any(len(v) != len(checked[0]) for v in checked):
+        raise LlmError(LlmErrorCode.INVALID_OUTPUT)
+    return tuple(checked)

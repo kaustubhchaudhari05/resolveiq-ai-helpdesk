@@ -2,13 +2,14 @@
 
 from app.modules.ai.models import TicketAiAnalysis
 from app.modules.audit.models import AuditEvent
-from app.modules.knowledge.models import KnowledgeDocument
+from app.modules.knowledge.models import KnowledgeChunk, KnowledgeDocument
 from app.modules.organizations.models import Membership, Organization
 from app.modules.tickets.models import Ticket, TicketComment
 from app.modules.users.models import User
 
 __all__ = [
     "AuditEvent",
+    "KnowledgeChunk",
     "KnowledgeDocument",
     "Membership",
     "Organization",

@@ -43,6 +43,8 @@ class Api:
     globex: str
     # AI analysis jobs queued by the app (nothing runs them unless a test does).
     queue: RecordingQueue = field(default_factory=RecordingQueue)
+    # Knowledge indexing jobs (job ids), likewise.
+    index_queue: RecordingQueue = field(default_factory=RecordingQueue)
 
     def call(
         self, method: str, path: str, user: str, org: str | None = None, **kwargs: Any
@@ -64,14 +66,16 @@ class Api:
 def run_api(database_url: str) -> Iterator[Api]:
     """App on the (migrated) test database with the standard users and organizations."""
     queue = RecordingQueue()
+    index_queue = RecordingQueue()
     app = create_app(
         make_settings(database_url=database_url),
         redis=FakeDependency(),
         token_validator=make_validator(),
         analysis_queue=queue,
+        index_queue=index_queue,
     )
     with TestClient(app) as client:
-        api = Api(client, "", "", queue)
+        api = Api(client, "", "", queue, index_queue)
         for name in USERS:  # users exist after their first request
             assert api.call("GET", "/me", name).status_code == 200
         for name, slug, admin in (("Acme", "acme", "alice"), ("Globex", "globex", "oscar")):

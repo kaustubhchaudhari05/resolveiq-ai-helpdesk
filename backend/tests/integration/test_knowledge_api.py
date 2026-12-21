@@ -68,6 +68,9 @@ def test_upload_text_document(api: Api) -> None:
         "uploadedBy",
         "createdAt",
         "updatedAt",
+        "indexStatus",
+        "indexErrorCode",
+        "chunkCount",
         "text",
     }
     assert document["title"] == "vpn-guide"

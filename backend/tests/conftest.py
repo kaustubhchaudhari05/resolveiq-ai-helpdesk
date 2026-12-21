@@ -51,7 +51,8 @@ class FakeDependency:
 
 
 class RecordingQueue:
-    """Stands in for the Celery queue: records jobs instead of publishing them."""
+    """Stands in for a Celery queue (analysis or indexing): records job ids
+    instead of publishing them."""
 
     def __init__(self, *, fail: bool = False) -> None:
         self.fail = fail
@@ -73,6 +74,7 @@ def make_app(
     redis: FakeDependency | None = None,
     token_validator: TokenValidator | None = None,
     analysis_queue: RecordingQueue | None = None,
+    index_queue: RecordingQueue | None = None,
     **settings_overrides: object,
 ) -> FastAPI:
     return create_app(
@@ -81,6 +83,7 @@ def make_app(
         redis=redis or FakeDependency(),
         token_validator=token_validator or make_validator(),
         analysis_queue=analysis_queue or RecordingQueue(),
+        index_queue=index_queue or RecordingQueue(),
     )
 
 
@@ -113,6 +116,7 @@ def app(settings: Settings) -> FastAPI:
         redis=FakeDependency(),
         token_validator=make_validator(),
         analysis_queue=RecordingQueue(),
+        index_queue=RecordingQueue(),
     )
 
 

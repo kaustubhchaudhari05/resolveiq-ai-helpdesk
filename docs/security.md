@@ -222,6 +222,14 @@ failed change leaves no event.
 - Only staff (`knowledge:manage`) upload, edit and delete. Uploaded files are
   untrusted: size is limited before the body is read, the type is decided from
   the content, the original file is not stored, and extracted text is plain data.
+- Chunks (`knowledge_chunks`) carry the organization and reference their
+  document together with it (composite foreign key), so a chunk cannot belong
+  to another tenant than its document; they are deleted with the document.
+  Visibility is not copied onto chunks: retrieval joins the document, so a
+  visibility change applies immediately.
+- The indexing job re-reads the document by its job id inside the database and
+  writes results only while the document still holds that id. Re-indexing
+  needs `knowledge:manage`; another tenant's document is `404`.
 
 ## 9. Tests
 
@@ -255,6 +263,10 @@ isolation, visibility per role, upload permissions and limits, duplicates and
 audit events without document text; `backend/tests/test_knowledge_extraction.py`
 covers file names, file types, normalisation and PDF extraction (including
 malformed, encrypted and oversized PDFs).
+`backend/tests/integration/test_knowledge_indexing.py` covers the indexing job
+(chunks per organization, a chunk whose organization differs from its
+document's is rejected, deleted and replaced jobs, failures, logs without text)
+and re-index permissions and tenant scope.
 
 `backend/tests/integration/test_audit.py` covers:
 

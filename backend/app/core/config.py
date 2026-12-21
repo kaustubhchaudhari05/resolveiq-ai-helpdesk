@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     # Extra attempts after a timeout, overload or connection failure.
     ai_max_retries: int = Field(default=2, ge=0, le=5)
     ollama_base_url: str = "http://127.0.0.1:11434"
+    # Embedding model for the knowledge base, e.g. qwen3-embedding:0.6b for Ollama.
+    # Optional: without it, indexing fails with LLM_NOT_CONFIGURED and the rest of
+    # the app keeps working. Changing it means re-indexing the documents.
+    ai_embedding_model: str | None = Field(default=None, min_length=1, max_length=200)
 
     @field_validator("database_url")
     @classmethod
@@ -81,7 +85,7 @@ class Settings(BaseSettings):
             raise ValueError("must start with redis:// or rediss://")
         return value
 
-    @field_validator("ai_model", mode="before")
+    @field_validator("ai_model", "ai_embedding_model", mode="before")
     @classmethod
     def _blank_model_is_none(cls, value: object) -> object:
         if isinstance(value, str):

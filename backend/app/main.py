@@ -21,8 +21,13 @@ from app.core.security import TokenValidator
 from app.infrastructure.database import Database
 from app.infrastructure.keycloak import JwksClient
 from app.infrastructure.redis import RedisClient
-from app.infrastructure.tasks.celery_app import CeleryAnalysisQueue, create_celery
+from app.infrastructure.tasks.celery_app import (
+    CeleryAnalysisQueue,
+    CeleryIndexQueue,
+    create_celery,
+)
 from app.modules.ai.queue import AnalysisQueue
+from app.modules.knowledge.queue import IndexQueue
 
 API_PREFIX = "/api/v1"
 
@@ -36,10 +41,11 @@ def create_app(
     redis: Dependency | None = None,
     token_validator: TokenValidator | None = None,
     analysis_queue: AnalysisQueue | None = None,
+    index_queue: IndexQueue | None = None,
 ) -> FastAPI:
-    """Build the app. `database`, `redis`, `token_validator` and `analysis_queue`
-    default to real clients created from settings; tests pass fakes. Resources are
-    opened at startup and closed at shutdown."""
+    """Build the app. `database`, `redis`, `token_validator`, `analysis_queue` and
+    `index_queue` default to real clients created from settings; tests pass fakes.
+    Resources are opened at startup and closed at shutdown."""
     settings = settings or load_settings()
 
     @asynccontextmanager
@@ -47,6 +53,9 @@ def create_app(
         app.state.database = database or Database(settings.database_url.get_secret_value())
         app.state.redis = redis or RedisClient(settings.redis_url.get_secret_value())
         app.state.analysis_queue = analysis_queue or CeleryAnalysisQueue(
+            create_celery(settings.redis_url.get_secret_value())
+        )
+        app.state.index_queue = index_queue or CeleryIndexQueue(
             create_celery(settings.redis_url.get_secret_value())
         )
         jwks_client = None
@@ -63,6 +72,7 @@ def create_app(
             await app.state.database.close()
             await app.state.redis.close()
             app.state.analysis_queue.close()
+            app.state.index_queue.close()
             if jwks_client is not None:
                 await jwks_client.aclose()
 

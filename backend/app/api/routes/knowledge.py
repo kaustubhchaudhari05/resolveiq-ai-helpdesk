@@ -1,8 +1,11 @@
 """Knowledge documents of the organization named by X-Organization-Id.
 
-Staff (`knowledge:manage`) upload, edit and delete. Every member may read
-(`knowledge:read`); without `knowledge:read_all` only EVERYONE documents exist
-for them: hidden documents are left out of lists and are 404 when asked for.
+Staff (`knowledge:manage`) upload, edit, delete and re-index. Every member may
+read (`knowledge:read`); without `knowledge:read_all` only EVERYONE documents
+exist for them: hidden documents are left out of lists and are 404 when asked for.
+
+After an upload the document is indexed (chunks + embeddings) by a background
+job; `indexStatus` shows how far it got.
 """
 
 import uuid
@@ -10,18 +13,20 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from anyio import to_thread
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import FormData, UploadFile
 
+from app.api.dependencies.ai import DatabaseDep
 from app.api.dependencies.database import DbSession
+from app.api.dependencies.knowledge import IndexDispatcherDep
 from app.api.dependencies.tenancy import TenantContext, require
 from app.api.schemas import ApiModel, UserOut
 from app.core.errors import AppError
 from app.core.permissions import Permission
-from app.modules.knowledge import service
+from app.modules.knowledge import indexing, service
 from app.modules.knowledge.extraction import (
     MAX_FILE_BYTES,
     TITLE_MAX_LENGTH,
@@ -31,6 +36,7 @@ from app.modules.knowledge.extraction import (
 )
 from app.modules.knowledge.models import (
     DocumentVisibility,
+    IndexStatus,
     KnowledgeDocument,
     visible_visibilities,
 )
@@ -83,6 +89,11 @@ class DocumentSummaryOut(ApiModel):
     uploaded_by: UserOut | None
     created_at: datetime
     updated_at: datetime
+    index_status: IndexStatus
+    # Set when indexStatus is FAILED, e.g. LLM_UNAVAILABLE or AI_QUEUE_UNAVAILABLE.
+    index_error_code: str | None
+    # Chunks of the last successful indexing run.
+    chunk_count: int
 
     @classmethod
     def fields(cls, document: KnowledgeDocument, users: UserDirectory) -> dict[str, Any]:
@@ -98,6 +109,9 @@ class DocumentSummaryOut(ApiModel):
             "uploaded_by": UserOut.maybe(users.get(document.uploaded_by_id)),
             "created_at": document.created_at,
             "updated_at": document.updated_at,
+            "index_status": document.index_status,
+            "index_error_code": document.index_error_code,
+            "chunk_count": document.chunk_count,
         }
 
     @classmethod
@@ -193,11 +207,15 @@ async def upload_document(
     request: Request,
     tenant: Annotated[TenantContext, Depends(require(Permission.KNOWLEDGE_MANAGE))],
     session: DbSession,
+    dispatcher: IndexDispatcherDep,
+    background: BackgroundTasks,
 ) -> DocumentOut:
     """Multipart upload of one .txt, .md or .pdf file (at most 10 MB). The text is
     extracted now; the original file is not kept. Visibility defaults to STAFF.
 
     The form is parsed here, after the permission check, with tight limits.
+    Indexing is queued after the commit (as a background task, after the
+    response); if queuing fails the document is kept with indexStatus FAILED.
     """
     _check_content_length(request)
     async with request.form(max_files=1, max_fields=2, max_part_size=4096) as form:
@@ -219,6 +237,7 @@ async def upload_document(
         title=fields.title or None,
         visibility=fields.visibility,
     )
+    background.add_task(dispatcher.dispatch, document.index_job_id, request_id=tenant.request_id)
     return DocumentOut.of(document, await _users(session, document))
 
 
@@ -286,3 +305,29 @@ async def delete_document(
 ) -> Response:
     await service.delete_document(session, tenant.audit, tenant.organization_id, document_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/knowledge/documents/{document_id}/reindex",
+    response_model=DocumentSummaryOut,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def reindex_document(
+    document_id: uuid.UUID,
+    tenant: Annotated[TenantContext, Depends(require(Permission.KNOWLEDGE_MANAGE))],
+    database: DatabaseDep,
+    dispatcher: IndexDispatcherDep,
+) -> DocumentSummaryOut:
+    """Chunk and embed the document again (after a failure or a change of
+    embedding model); poll GET for indexStatus. 409 INDEX_IN_PROGRESS while a
+    recent run is pending or running. Not audited (like requesting an AI
+    analysis): it changes no content."""
+    async with database.session() as session:
+        document = await indexing.request_index(session, tenant.organization_id, document_id)
+        out = DocumentSummaryOut.of(document, await _users(session, document))
+        job_id = document.index_job_id
+    if not await dispatcher.dispatch(job_id, request_id=tenant.request_id):
+        raise AppError(
+            503, "AI_QUEUE_UNAVAILABLE", "Indexing is unavailable right now. Try again later."
+        )
+    return out

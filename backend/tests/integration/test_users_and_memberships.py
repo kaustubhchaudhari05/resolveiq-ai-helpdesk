@@ -191,6 +191,7 @@ def make_client(url: str) -> TestClient:
         redis=FakeDependency(),
         token_validator=make_validator(),
         analysis_queue=RecordingQueue(),
+        index_queue=RecordingQueue(),
     )
     return TestClient(app)
 

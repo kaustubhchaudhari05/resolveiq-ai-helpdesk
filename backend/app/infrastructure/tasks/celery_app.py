@@ -8,6 +8,7 @@ from celery import Celery
 from app.infrastructure.tasks import QueueUnavailableError
 
 ANALYZE_TICKET_TASK = "ai.analyze_ticket"
+INDEX_DOCUMENT_TASK = "knowledge.index_document"
 QUEUE_NAME = "resolveiq"
 
 # Seconds; publishing to a broker that is down must fail fast.
@@ -40,15 +41,18 @@ def create_celery(broker_url: str) -> Celery:
     return app
 
 
-class CeleryAnalysisQueue:
-    def __init__(self, app: Celery) -> None:
-        self._app = app
+class CeleryTaskQueue:
+    """Publishes one task by name with a job id; the worker defines the task."""
 
-    def enqueue(self, analysis_id: uuid.UUID, *, request_id: str | None = None) -> None:
+    def __init__(self, app: Celery, task: str) -> None:
+        self._app = app
+        self._task = task
+
+    def enqueue(self, job_id: uuid.UUID, *, request_id: str | None = None) -> None:
         try:
             self._app.send_task(
-                ANALYZE_TICKET_TASK,
-                args=[str(analysis_id)],
+                self._task,
+                args=[str(job_id)],
                 kwargs={"request_id": request_id},
                 retry=False,
             )
@@ -58,3 +62,13 @@ class CeleryAnalysisQueue:
 
     def close(self) -> None:
         self._app.close()
+
+
+class CeleryAnalysisQueue(CeleryTaskQueue):
+    def __init__(self, app: Celery) -> None:
+        super().__init__(app, ANALYZE_TICKET_TASK)
+
+
+class CeleryIndexQueue(CeleryTaskQueue):
+    def __init__(self, app: Celery) -> None:
+        super().__init__(app, INDEX_DOCUMENT_TASK)
