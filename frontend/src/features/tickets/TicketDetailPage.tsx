@@ -3,12 +3,14 @@ import { Link, useParams } from "react-router";
 
 import { ErrorNotice } from "../../components/ErrorNotice.tsx";
 import { isNotFound, useApiQuery, type QueryState } from "../../hooks/useApiQuery.ts";
+import { useNow } from "../../hooks/useNow.ts";
 import { listAllMembers } from "../../services/memberService.ts";
 import { getTicket } from "../../services/ticketService.ts";
 import type { Member, Ticket } from "../../types/ticket.ts";
 import type { NameLookup } from "./history.ts";
 import { CATEGORY_LABELS, formatDateTime, userLabel } from "./labels.ts";
 import { TicketAiPanel } from "./TicketAiPanel.tsx";
+import { slaLines } from "./sla.ts";
 import { PriorityBadge, StatusBadge } from "./TicketBadges.tsx";
 import { TicketComments } from "./TicketComments.tsx";
 import { TicketFieldsEditor } from "./TicketFieldsEditor.tsx";
@@ -73,6 +75,7 @@ function TicketView({
   const workspace = useWorkspace();
   const { organizationId, isStaff } = workspace;
   const [editingText, setEditingText] = useState(false);
+  const now = useNow();
   // Only staff may list members (membership:read); employees never need it.
   const members = useApiQuery(isStaff ? `${organizationId}/members` : null, (signal) =>
     listAllMembers(organizationId, signal),
@@ -167,6 +170,12 @@ function TicketView({
             <dd>{formatDateTime(ticket.closedAt)}</dd>
           </div>
         )}
+        {slaLines(ticket, now).map((line) => (
+          <div key={line.label}>
+            <dt>{line.label}</dt>
+            <dd className={`sla sla--${line.tone}`}>{line.text}</dd>
+          </div>
+        ))}
       </dl>
 
       <TicketStatusActions ticket={ticket} onUpdated={handleUpdated} />

@@ -18,6 +18,8 @@ class AuditAction(StrEnum):
     TICKET_STATUS_CHANGED = "ticket.status_changed"
     # Fields changed by applying an AI analysis (instead of ticket.updated).
     TICKET_AI_SUGGESTION_APPLIED = "ticket.ai_suggestion_applied"
+    # Written by the scheduled SLA check (no actor).
+    TICKET_SLA_BREACHED = "ticket.sla_breached"
     ORGANIZATION_CREATED = "organization.created"
     ORGANIZATION_RENAMED = "organization.renamed"
     MEMBERSHIP_ADDED = "membership.added"
@@ -64,7 +66,8 @@ class AuditEvent(Base):
     organization_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("organizations.id", ondelete="CASCADE")
     )
-    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    # None for events of the system itself (the scheduled SLA check).
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     action: Mapped[AuditAction] = mapped_column(StrEnumText(AuditAction))
     target_type: Mapped[AuditTargetType] = mapped_column(StrEnumText(AuditTargetType))
     target_id: Mapped[uuid.UUID] = mapped_column()

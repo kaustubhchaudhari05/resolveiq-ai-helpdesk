@@ -20,6 +20,10 @@ export function describeNotification(notification: AppNotification): string {
       return notification.data.isInternal === true
         ? `${who} added an internal note to ${ticket}`
         : `${who} commented on ${ticket}`;
+    case "ticket.sla_breached":
+      return notification.data.deadline === "response"
+        ? `${ticket} missed its first-response deadline`
+        : `${ticket} missed its resolution deadline`;
   }
 }
 

@@ -34,6 +34,8 @@ data/
 *.log
 *.sqlite
 *.db
+# Celery beat state (schedule file)
+celerybeat-schedule*
 
 # Editors and OS
 .vscode/

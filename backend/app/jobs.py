@@ -9,8 +9,10 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 
 from celery import Celery
+from celery.schedules import crontab
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,14 +29,18 @@ from app.infrastructure.llm.fake import FakeLlmClient
 from app.infrastructure.tasks.celery_app import (
     ANALYZE_TICKET_TASK,
     INDEX_DOCUMENT_TASK,
+    NOTIFICATIONS_CLEANUP_TASK,
+    SLA_CHECK_TASK,
     create_celery,
 )
 from app.modules.ai.analysis import OPERATION, fake_answer
 from app.modules.ai.service import run_analysis
 from app.modules.knowledge.indexing import run_indexing
+from app.modules.notifications import service as notifications
 from app.modules.realtime import domain
 from app.modules.realtime.bus import EventBus
 from app.modules.realtime.events import Event
+from app.modules.tickets.breaches import check_breaches
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +48,11 @@ logger = logging.getLogger(__name__)
 # own retries and its failures are stored on the analysis (or document) instead.
 RETRY_ON = (OSError, OperationalError, InterfaceError)
 MAX_JOB_RETRIES = 3
+
+SLA_CHECK_SECONDS = 60.0
+# A check that waited longer than this (worker down or busy) is dropped: the
+# next one does the same work.
+SLA_CHECK_EXPIRES_SECONDS = 55
 
 
 def create_llm(settings: Settings) -> LlmClient:
@@ -120,6 +131,52 @@ async def index_document(
         await database.close()
 
 
+async def check_sla(
+    settings: Settings,
+    new_bus: EventBusFactory | None = None,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Mark missed deadlines, then announce them (after the commit). Returns the
+    number of breaches marked."""
+    database = Database(settings.database_url.get_secret_value())
+    try:
+        async with database.session() as session:
+            breaches = await check_breaches(session, now=now or datetime.now(UTC))
+        if breaches:
+            logger.info(
+                "sla breaches marked",
+                extra={
+                    "count": len(breaches),
+                    "notifications": sum(len(b.notifications) for b in breaches),
+                },
+            )
+            events: list[Event] = []
+            for breach in breaches:
+                events.append(domain.ticket_changed(breach.ticket))
+                events.extend(domain.notifications_created(breach.notifications))
+            bus = (new_bus or redis_event_bus(settings))()
+            try:
+                for event in events:
+                    await bus.publish(event)
+            finally:
+                await bus.close()
+        return len(breaches)
+    finally:
+        await database.close()
+
+
+async def cleanup_notifications(settings: Settings, *, now: datetime | None = None) -> int:
+    database = Database(settings.database_url.get_secret_value())
+    try:
+        async with database.session() as session:
+            deleted = await notifications.delete_expired(session, now=now or datetime.now(UTC))
+        logger.info("notifications cleaned up", extra={"count": deleted})
+        return deleted
+    finally:
+        await database.close()
+
+
 def create_worker_app(settings: Settings, *, new_bus: EventBusFactory | None = None) -> Celery:
     """`new_bus` makes the per-job event bus (default: Redis from the settings)."""
     app = create_celery(settings.redis_url.get_secret_value())
@@ -148,4 +205,27 @@ def create_worker_app(settings: Settings, *, new_bus: EventBusFactory | None = N
         retry_backoff=True,
         retry_jitter=True,
     )(index_document_job)
+
+    def check_sla_job() -> None:
+        asyncio.run(check_sla(settings, new_bus))
+
+    app.task(name=SLA_CHECK_TASK, shared=False)(check_sla_job)
+
+    def cleanup_notifications_job() -> None:
+        asyncio.run(cleanup_notifications(settings))
+
+    app.task(name=NOTIFICATIONS_CLEANUP_TASK, shared=False)(cleanup_notifications_job)
+
+    # Run by a separate `celery -A app.worker:celery_app beat` process.
+    app.conf.beat_schedule = {
+        SLA_CHECK_TASK: {
+            "task": SLA_CHECK_TASK,
+            "schedule": SLA_CHECK_SECONDS,
+            "options": {"expires": SLA_CHECK_EXPIRES_SECONDS},
+        },
+        NOTIFICATIONS_CLEANUP_TASK: {
+            "task": NOTIFICATIONS_CLEANUP_TASK,
+            "schedule": crontab(hour=3, minute=15),
+        },
+    }
     return app

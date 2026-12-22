@@ -21,6 +21,15 @@ describe("describeNotification", () => {
     ).toBe("sam.agent added an internal note to #42");
   });
 
+  it("describes missed SLA deadlines without an actor", () => {
+    const missed = (deadline: string) =>
+      describeNotification(
+        makeNotification({ kind: "ticket.sla_breached", actor: null, data: { deadline } }),
+      );
+    expect(missed("response")).toBe("#42 missed its first-response deadline");
+    expect(missed("resolution")).toBe("#42 missed its resolution deadline");
+  });
+
   it("copes with a deleted actor and unknown data", () => {
     expect(describeNotification(makeNotification({ actor: null, data: { to: "NOPE" } }))).toBe(
       "Someone changed the status of #42",

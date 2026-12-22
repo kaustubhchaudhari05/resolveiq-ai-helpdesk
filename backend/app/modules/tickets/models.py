@@ -68,6 +68,9 @@ class Ticket(Base):
         Index("ix_tickets_organization_id_status", "organization_id", "status"),
         Index("ix_tickets_organization_id_assignee_id", "organization_id", "assignee_id"),
         Index("ix_tickets_organization_id_requester_id", "organization_id", "requester_id"),
+        Index(
+            "ix_tickets_organization_id_resolution_due_at", "organization_id", "resolution_due_at"
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_primary_key()
@@ -97,6 +100,14 @@ class Ticket(Base):
     updated_at: Mapped[datetime] = updated_at_column()
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # SLA (see app/modules/tickets/sla.py). The breach marks are set by the
+    # scheduled check; `sla_paused_at` is set while WAITING_FOR_EMPLOYEE.
+    first_response_due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    resolution_due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    first_responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sla_paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    response_breached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution_breached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class TicketComment(Base):

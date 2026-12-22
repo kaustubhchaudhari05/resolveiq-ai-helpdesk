@@ -24,8 +24,9 @@ from app.modules.tickets.models import (
     AFFECTED_SERVICE_MAX_LENGTH,
     TEXT_MAX_LENGTH,
     TITLE_MAX_LENGTH,
+    Ticket,
 )
-from app.modules.tickets.repository import TicketFilters, TicketSort
+from app.modules.tickets.repository import SlaFilter, TicketFilters, TicketSort
 from app.modules.users.repository import UserDirectory
 
 router = APIRouter(tags=["tickets"])
@@ -102,6 +103,29 @@ class CreateCommentRequest(RequestModel):
     is_internal: bool = False
 
 
+class TicketSlaOut(ApiModel):
+    """Deadlines; while `pausedAt` is set (WAITING_FOR_EMPLOYEE) the resolution
+    deadline moves on by the time spent waiting."""
+
+    first_response_due_at: datetime
+    resolution_due_at: datetime
+    first_responded_at: datetime | None
+    paused_at: datetime | None
+    response_breached: bool
+    resolution_breached: bool
+
+    @classmethod
+    def of(cls, ticket: Ticket) -> "TicketSlaOut":
+        return cls(
+            first_response_due_at=ticket.first_response_due_at,
+            resolution_due_at=ticket.resolution_due_at,
+            first_responded_at=ticket.first_responded_at,
+            paused_at=ticket.sla_paused_at,
+            response_breached=ticket.response_breached_at is not None,
+            resolution_breached=ticket.resolution_breached_at is not None,
+        )
+
+
 class TicketSummaryOut(ApiModel):
     id: uuid.UUID
     number: int
@@ -116,6 +140,7 @@ class TicketSummaryOut(ApiModel):
     updated_at: datetime
     resolved_at: datetime | None
     closed_at: datetime | None
+    sla: TicketSlaOut
 
     @classmethod
     def of(cls, view: service.TicketView) -> "TicketSummaryOut":
@@ -134,6 +159,7 @@ class TicketSummaryOut(ApiModel):
             updated_at=t.updated_at,
             resolved_at=t.resolved_at,
             closed_at=t.closed_at,
+            sla=TicketSlaOut.of(t),
         )
 
 
@@ -259,6 +285,7 @@ async def list_tickets(
         Query(description="`me`, `none` or a user id", max_length=36),
     ] = None,
     requester: Annotated[Literal["me"] | None, Query()] = None,
+    sla: Annotated[SlaFilter | None, Query()] = None,
     sort: Annotated[TicketSort, Query()] = TicketSort.CREATED_AT_DESC,
 ) -> TicketPage:
     """Staff see every ticket of the organization; others only their own."""
@@ -271,6 +298,7 @@ async def list_tickets(
         requester_id=viewer.user_id if requester == "me" else None,
         assignee_id=assignee_id,
         unassigned=unassigned,
+        sla=sla,
     )
     views, total = await service.list_tickets(
         session, viewer, filters, sort=sort, offset=(page - 1) * page_size, limit=page_size

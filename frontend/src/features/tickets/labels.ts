@@ -39,6 +39,8 @@ export const SORT_LABELS: Record<TicketSort, string> = {
   priority: "Lowest priority",
   "-number": "Number, high to low",
   number: "Number, low to high",
+  resolutionDueAt: "Resolution due soonest",
+  "-resolutionDueAt": "Resolution due latest",
 };
 
 export function userLabel(user: UserRef | null): string {

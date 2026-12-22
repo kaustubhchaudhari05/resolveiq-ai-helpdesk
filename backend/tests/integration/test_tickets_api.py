@@ -86,6 +86,7 @@ def test_employee_creates_a_ticket(api: Api) -> None:
         "resolvedAt",
         "closedAt",
         "availableTransitions",
+        "sla",
     }
 
 

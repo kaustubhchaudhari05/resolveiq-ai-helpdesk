@@ -4,9 +4,9 @@ read for the caller in one organization."""
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, true, update
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
@@ -15,6 +15,9 @@ from app.modules.notifications.models import Notification
 from app.modules.notifications.rules import Planned
 from app.modules.organizations.models import Membership
 from app.modules.tickets.models import Ticket
+
+# Notifications older than this are deleted by the daily cleanup job.
+RETENTION = timedelta(days=90)
 
 
 @dataclass(frozen=True)
@@ -46,10 +49,14 @@ def _not_found() -> NotFoundError:
 
 
 async def notify(
-    session: AsyncSession, ticket: Ticket, actor_id: uuid.UUID, planned: Sequence[Planned]
+    session: AsyncSession,
+    ticket: Ticket,
+    actor_id: uuid.UUID | None,
+    planned: Sequence[Planned],
 ) -> list[Notification]:
     """Store `planned` notifications in the caller's transaction, for recipients
-    who are still members and may see the ticket (and internal notes)."""
+    who are still members and may see the ticket (and internal notes).
+    `actor_id` None: the system (the scheduled SLA check)."""
     if not planned:
         return []
     rows = await session.execute(
@@ -58,7 +65,7 @@ async def notify(
             Membership.user_id.in_([p.user_id for p in planned]),
         )
     )
-    roles = {user_id: role for user_id, role in rows.tuples()}
+    roles = {user_id: role for user_id, role in rows}
     created: list[Notification] = []
     for item in planned:
         role = roles.get(item.user_id)
@@ -125,7 +132,7 @@ async def list_notifications(
         .offset(offset)
         .limit(limit)
     )
-    items = [NotificationRow(n, number, title) for n, number, title in rows.tuples()]
+    items = [NotificationRow(n, number, title) for n, number, title in rows]
     return NotificationPage(items, total or 0, unread_count or 0)
 
 
@@ -154,6 +161,16 @@ async def mark_all_read(session: AsyncSession, reader: Reader) -> int:
             Notification.read_at.is_(None),
         )
         .values(read_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False)
+    )
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+async def delete_expired(session: AsyncSession, *, now: datetime) -> int:
+    """Delete notifications older than RETENTION (all organizations: a job)."""
+    result = await session.execute(
+        delete(Notification)
+        .where(Notification.created_at < now - RETENTION)
         .execution_options(synchronize_session=False)
     )
     return int(getattr(result, "rowcount", 0) or 0)

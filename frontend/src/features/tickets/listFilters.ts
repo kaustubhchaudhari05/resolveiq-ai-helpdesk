@@ -1,9 +1,11 @@
 import { isOneOf } from "../../lib/api/validate.ts";
 import {
+  SLA_FILTERS,
   TICKET_CATEGORIES,
   TICKET_PRIORITIES,
   TICKET_SORTS,
   TICKET_STATUSES,
+  type SlaFilter,
   type TicketCategory,
   type TicketListQuery,
   type TicketPriority,
@@ -24,6 +26,7 @@ export interface ListFilters {
   priority: TicketPriority | null;
   category: TicketCategory | null;
   assignee: AssigneeFilter | null;
+  sla: SlaFilter | null;
   sort: TicketSort;
   page: number;
 }
@@ -33,6 +36,7 @@ export const NO_FILTERS: ListFilters = {
   priority: null,
   category: null,
   assignee: null,
+  sla: null,
   sort: DEFAULT_SORT,
   page: 1,
 };
@@ -49,6 +53,7 @@ export function parseListFilters(params: URLSearchParams): ListFilters {
     priority: pick(TICKET_PRIORITIES, params.get("priority")),
     category: pick(TICKET_CATEGORIES, params.get("category")),
     assignee: pick(ASSIGNEE_FILTERS, params.get("assignee")),
+    sla: pick(SLA_FILTERS, params.get("sla")),
     sort: pick(TICKET_SORTS, params.get("sort")) ?? DEFAULT_SORT,
     page: Number.isInteger(page) && page >= 1 && page <= MAX_PAGE ? page : 1,
   };
@@ -61,6 +66,7 @@ export function listFiltersToParams(filters: ListFilters): URLSearchParams {
   if (filters.priority) params.set("priority", filters.priority);
   if (filters.category) params.set("category", filters.category);
   if (filters.assignee) params.set("assignee", filters.assignee);
+  if (filters.sla) params.set("sla", filters.sla);
   if (filters.sort !== DEFAULT_SORT) params.set("sort", filters.sort);
   if (filters.page !== 1) params.set("page", String(filters.page));
   return params;
@@ -71,7 +77,8 @@ export function hasActiveFilters(filters: ListFilters): boolean {
     filters.status !== null ||
     filters.priority !== null ||
     filters.category !== null ||
-    filters.assignee !== null
+    filters.assignee !== null ||
+    filters.sla !== null
   );
 }
 
@@ -85,5 +92,6 @@ export function toTicketQuery(filters: ListFilters): TicketListQuery {
   if (filters.priority) query.priority = [filters.priority];
   if (filters.category) query.category = [filters.category];
   if (filters.assignee) query.assignee = filters.assignee;
+  if (filters.sla) query.sla = filters.sla;
   return query;
 }

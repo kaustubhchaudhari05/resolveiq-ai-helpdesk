@@ -19,6 +19,7 @@ from app.modules.notifications import rules as notification_rules
 from app.modules.notifications import service as notifications
 from app.modules.notifications.models import Notification
 from app.modules.organizations.repository import MembershipRepository, OrganizationRepository
+from app.modules.tickets import sla
 from app.modules.tickets.enums import TicketCategory, TicketPriority, TicketStatus
 from app.modules.tickets.models import Ticket, TicketComment
 from app.modules.tickets.repository import (
@@ -116,6 +117,26 @@ def _state(ticket: Ticket, *, has_assignee: bool | None = None) -> TicketState:
     )
 
 
+def sla_state(ticket: Ticket) -> sla.SlaState:
+    return sla.SlaState(
+        first_response_due_at=ticket.first_response_due_at,
+        resolution_due_at=ticket.resolution_due_at,
+        first_responded_at=ticket.first_responded_at,
+        paused_at=ticket.sla_paused_at,
+        response_breached_at=ticket.response_breached_at,
+        resolution_breached_at=ticket.resolution_breached_at,
+    )
+
+
+def _set_sla(ticket: Ticket, state: sla.SlaState) -> None:
+    ticket.first_response_due_at = state.first_response_due_at
+    ticket.resolution_due_at = state.resolution_due_at
+    ticket.first_responded_at = state.first_responded_at
+    ticket.sla_paused_at = state.paused_at
+    ticket.response_breached_at = state.response_breached_at
+    ticket.resolution_breached_at = state.resolution_breached_at
+
+
 def _transitions_for(viewer: Viewer, ticket: Ticket) -> list[TicketStatus]:
     actor = viewer.actor_for(ticket)
     if actor is None:
@@ -167,6 +188,9 @@ async def create_ticket(
         raise ForbiddenError("Only support staff can set the priority.")
     # Serialise numbering within the organization.
     await OrganizationRepository(session).get(viewer.organization_id, for_update=True)
+    now = _now()
+    final_priority = priority or TicketPriority.MEDIUM
+    deadlines = sla.initial(now, final_priority)
     ticket = Ticket(
         organization_id=viewer.organization_id,
         number=await TicketRepository(session).next_number(viewer.organization_id),
@@ -175,8 +199,11 @@ async def create_ticket(
         description=description,
         category=category,
         affected_service=affected_service,
-        priority=priority or TicketPriority.MEDIUM,
+        priority=final_priority,
         status=TicketStatus.OPEN,
+        created_at=now,
+        first_response_due_at=deadlines.first_response_due_at,
+        resolution_due_at=deadlines.resolution_due_at,
     )
     session.add(ticket)
     await session.flush()
@@ -255,17 +282,10 @@ async def list_tickets(
     limit: int,
 ) -> tuple[list[TicketView], int]:
     if not viewer.can_read_all:
-        filters = TicketFilters(
-            statuses=filters.statuses,
-            priorities=filters.priorities,
-            categories=filters.categories,
-            requester_id=viewer.user_id,
-            assignee_id=filters.assignee_id,
-            unassigned=filters.unassigned,
-        )
+        filters = replace(filters, requester_id=viewer.user_id)
     repository = TicketRepository(session)
     tickets, total = await repository.page(
-        viewer.organization_id, filters, sort=sort, offset=offset, limit=limit
+        viewer.organization_id, filters, sort=sort, offset=offset, limit=limit, now=_now()
     )
     users = await UserRepository(session).directory(
         user_id for ticket in tickets for user_id in (ticket.requester_id, ticket.assignee_id)
@@ -322,6 +342,7 @@ async def update_ticket(
         if assignee_id is not None and assignee_id != ticket.assignee_id:
             await _ensure_assignable(session, viewer, assignee_id)
 
+    now = _now()
     status_result = None
     if "status" in changes.fields and changes.status is not None:
         if actor is None:
@@ -330,7 +351,7 @@ async def update_ticket(
             _state(ticket, has_assignee=assignee_id is not None),
             changes.status,
             actor,
-            now=_now(),
+            now=now,
         )
 
     final_status = ticket.status if status_result is None else status_result.status
@@ -350,6 +371,7 @@ async def update_ticket(
         )
     status_before = ticket.status
     assignee_before = ticket.assignee_id
+    priority_before = ticket.priority
 
     if "title" in changes.fields and changes.title is not None:
         ticket.title = changes.title
@@ -367,6 +389,23 @@ async def update_ticket(
         ticket.resolved_at = status_result.resolved_at
         ticket.closed_at = status_result.closed_at
     _record_status(session, viewer, ticket, status_before)
+    deadlines = sla.change_priority(
+        sla_state(ticket),
+        created_at=ticket.created_at,
+        before=priority_before,
+        after=ticket.priority,
+        now=now,
+    )
+    _set_sla(
+        ticket,
+        sla.change_status(
+            deadlines,
+            before=status_before,
+            after=ticket.status,
+            by_staff=viewer.can_manage,
+            now=now,
+        ),
+    )
 
     planned = notification_rules.for_assignment(
         viewer.user_id, assignee_before, ticket.assignee_id
@@ -423,6 +462,7 @@ async def add_comment(
         is_internal=is_internal,
     )
     session.add(comment)
+    now = _now()
 
     if (
         not is_internal
@@ -430,13 +470,26 @@ async def add_comment(
         and ticket.status is TicketStatus.WAITING_FOR_EMPLOYEE
     ):
         result = apply_transition(
-            _state(ticket), TicketStatus.IN_PROGRESS, Actor.REQUESTER, now=_now()
+            _state(ticket), TicketStatus.IN_PROGRESS, Actor.REQUESTER, now=now
         )
         status_before = ticket.status
         ticket.status = result.status
         ticket.resolved_at = result.resolved_at
         ticket.closed_at = result.closed_at
         _record_status(session, viewer, ticket, status_before)
+        _set_sla(
+            ticket,
+            sla.change_status(
+                sla_state(ticket),
+                before=status_before,
+                after=ticket.status,
+                by_staff=False,
+                now=now,
+            ),
+        )
+    elif not is_internal and viewer.can_manage:
+        # A public staff comment is a response (an internal note is not).
+        _set_sla(ticket, sla.responded(sla_state(ticket), now=now))
 
     # A reply that also moves the ticket back to work is one notification (the
     # comment), not two.

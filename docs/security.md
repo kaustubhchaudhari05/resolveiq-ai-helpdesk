@@ -184,11 +184,12 @@ failed change leaves no event.
 | `ticket.assignee_changed` | `assigneeId` from → to |
 | `ticket.status_changed` | `status` from → to, including the automatic move when a requester replies |
 | `ticket.ai_suggestion_applied` | `analysisId`, and `priority` / `category` from → to and affected service as `{"changed": true}` (only fields that changed) |
+| `ticket.sla_breached` | `deadline` (`response` or `resolution`), `dueAt`; no actor (written by the scheduled check) |
 | `knowledge_document.uploaded` | `title`, `filename`, `contentType`, `sizeBytes`, `sha256`, `visibility` |
 | `knowledge_document.updated` | `title` / `visibility` from → to |
 | `knowledge_document.deleted` | `title`, `filename`, `sha256`, `visibility` |
 
-- **Contents of each event:** the actor, the target (`ticket`, `membership`,
+- **Contents of each event:** the actor (none for system events), the target (`ticket`, `membership`,
   `organization` or `knowledge_document` plus its id), and the request id that links it to the
   request log.
 - **No ticket or document text:** it is confidential and never goes into the
@@ -207,7 +208,7 @@ failed change leaves no event.
   the newest events first and accepts `page`, `pageSize`, `targetType` and
   `targetId`. It includes request ids.
 - `GET /tickets/{number}/history` is open to anyone who can see the ticket.
-  It returns that ticket's created, updated, assignee and status events,
+  It returns that ticket's created, updated, assignee, status and SLA events,
   oldest first, without request ids.
 
 ## 8. Knowledge documents
@@ -301,8 +302,37 @@ failed change leaves no event.
   /notifications/read-all` act only on the caller's own notifications in the
   `X-Organization-Id` organization; anyone else's id is `404`.
 - `notification.created` events go over the socket to the recipient only.
+- Missed SLA deadlines notify the assignee while they are still staff in the
+  organization, otherwise that organization's `ORG_ADMIN`s; such
+  notifications have no actor.
+- Notifications older than 90 days are deleted by a daily job.
 
-## 11. Tests
+## 11. SLA deadlines
+
+- Targets per priority, in calendar hours from creation (first response /
+  resolution): CRITICAL 1 / 4, HIGH 4 / 24, MEDIUM 8 / 72, LOW 24 / 120
+  (`app/modules/tickets/sla.py`, pure and unit-tested).
+- First response: the first public comment by staff, or a staff move to
+  WAITING_FOR_EMPLOYEE or RESOLVED. Internal notes and the requester's own
+  actions do not count.
+- The resolution clock stops while WAITING_FOR_EMPLOYEE; leaving that status
+  moves the deadline by the time spent waiting. A priority change recalculates
+  both deadlines (keeping the waiting time); a breach whose new deadline is
+  still ahead is cleared. Reopening a ticket continues the same clock.
+- `celery beat` queues `sla.check` every 60 s. Each deadline is marked with one
+  `UPDATE … WHERE <mark> IS NULL … RETURNING` (rows locked with `SKIP LOCKED`,
+  500 per run), so overlapping or repeated checks mark, notify and audit a
+  ticket once per deadline. Resolved, closed and waiting tickets are skipped.
+  The mark does not change the ticket's `updatedAt`. After the commit the job
+  publishes `ticket.changed` and `notification.created` events through Redis
+  like any other change.
+- The job works across organizations, but every notification, audit event and
+  realtime event it writes carries the ticket's own organization, and
+  recipients are checked for membership in it.
+- Migration 0010 back-fills deadlines for existing tickets and marks those
+  already past due without notifying anyone.
+
+## 12. Tests
 
 `backend/tests/integration/test_organizations_api.py` covers:
 
@@ -355,3 +385,10 @@ source block), citation mapping, the fixed answers and stable errors;
 - no ticket text in the log;
 - read permissions and cross-organization isolation;
 - the UPDATE trigger.
+
+`backend/tests/test_ticket_sla.py` covers the deadline rules (targets, pause and
+resume, first response, priority changes). `backend/tests/integration/test_ticket_sla.py`
+covers deadlines through the API, the scheduled check (marked once, recipients,
+fallback to admins, audit and events, skipped tickets), the list filter and sort
+including cross-organization isolation, the notification cleanup and the
+migration back-fill and downgrade.

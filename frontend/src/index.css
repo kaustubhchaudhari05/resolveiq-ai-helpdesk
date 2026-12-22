@@ -365,6 +365,34 @@ a.button {
   font-weight: 600;
 }
 
+.badge--sla-overdue {
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
+  font-weight: 600;
+}
+
+.badge--sla-due_soon {
+  background: var(--color-warn-bg);
+  color: var(--color-warn-text);
+}
+
+.badge--sla-paused {
+  color: var(--color-muted);
+}
+
+.sla--danger {
+  color: var(--color-error-text);
+  font-weight: 600;
+}
+
+.sla--warning {
+  color: var(--color-warn-text);
+}
+
+.sla--muted {
+  color: var(--color-muted);
+}
+
 .badge--internal {
   margin-left: 0.5rem;
   background: var(--color-warn-bg);

@@ -43,7 +43,8 @@ npm install
 npm run dev
 ```
 
-In a third terminal (optional; runs AI ticket analysis in the background):
+In a third terminal (optional; runs AI ticket analysis, document indexing and
+the scheduled jobs in the background):
 
 ```bash
 # 4. Worker
@@ -51,6 +52,19 @@ cd backend
 source .venv/Scripts/activate
 celery -A app.worker:celery_app worker --pool solo --loglevel INFO
 ```
+
+In a fourth terminal (optional; schedules the SLA check every minute and the
+daily notification cleanup; the worker runs them):
+
+```bash
+# 5. Scheduler
+cd backend
+source .venv/Scripts/activate
+celery -A app.worker:celery_app beat --loglevel INFO
+```
+
+Beat keeps its state in `backend/celerybeat-schedule*` (git-ignored). Run only
+one beat process.
 
 Open http://localhost:5173. The header badge should say **API online**.
 API docs: http://localhost:8001/api/v1/docs.
@@ -103,6 +117,7 @@ FastAPI app in `backend/`. With the venv active (`source .venv/Scripts/activate`
 ```bash
 uvicorn app.main:create_server_app --factory --reload --port 8001   # run
 celery -A app.worker:celery_app worker --pool solo --loglevel INFO  # background jobs
+celery -A app.worker:celery_app beat --loglevel INFO               # scheduled jobs
 pytest                       # all tests
 pytest -m "not integration"  # unit tests only
 ruff check .                 # lint
@@ -175,6 +190,9 @@ Never edit a migration that has been applied; add a new one.
   `X-Organization-Id: <organization uuid>` header. Missing or not a UUID →
   `400`; not a member of that organization (or it does not exist) → `403`.
   `SUPER_ADMIN` needs a membership too. See [docs/security.md](docs/security.md).
+- Tickets carry `sla` deadlines (first response and resolution, by priority);
+  `GET /api/v1/tickets` accepts `sla=breached|due_soon` and sorts by
+  `resolutionDueAt`. See [docs/security.md](docs/security.md#11-sla-deadlines).
 - Notifications: `GET /api/v1/notifications` (`page`, `pageSize`, `unread`;
   returns `unreadCount`), `POST /api/v1/notifications/{id}/read`, `POST
   /api/v1/notifications/read-all`; the caller's own, in the selected
@@ -258,7 +276,11 @@ Pages (React Router, real URLs, so reload, back and links work):
 - AI suggestions need the worker (see Quick start step 4); see
   [docs/ai-and-rag.md](docs/ai-and-rag.md#in-the-browser).
 - The bell in the header shows unread notifications (assigned to you, status
-  changes, comments on your tickets); opening one marks it read.
+  changes, comments on your tickets, missed SLA deadlines); opening one marks it
+  read. Notifications older than 90 days are deleted by the daily cleanup.
+- Tickets show their SLA deadlines; the list marks overdue and due-soon tickets
+  and can filter and sort by them. Deadlines are marked as missed only while
+  the worker and beat run.
 - After a fresh sign-in you land on `/`; a reload keeps the current page.
 
 Try it: start Keycloak, the backend on 8001 and `npm run dev`, open

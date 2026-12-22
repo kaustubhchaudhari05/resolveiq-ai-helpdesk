@@ -31,6 +31,8 @@ export const TICKET_SORTS = [
   "priority",
   "-number",
   "number",
+  "resolutionDueAt",
+  "-resolutionDueAt",
 ] as const;
 export type TicketSort = (typeof TICKET_SORTS)[number];
 
@@ -40,6 +42,7 @@ export const TICKET_ACTIONS = [
   "ticket.assignee_changed",
   "ticket.status_changed",
   "ticket.ai_suggestion_applied",
+  "ticket.sla_breached",
 ] as const;
 export type TicketAction = (typeof TICKET_ACTIONS)[number];
 
@@ -52,6 +55,20 @@ export interface UserRef {
   id: string;
   username: string | null;
   email: string | null;
+}
+
+/** SLA filter of GET /tickets. */
+export const SLA_FILTERS = ["breached", "due_soon"] as const;
+export type SlaFilter = (typeof SLA_FILTERS)[number];
+
+/** Deadlines; while pausedAt is set the resolution deadline moves on by the waiting time. */
+export interface TicketSla {
+  firstResponseDueAt: string;
+  resolutionDueAt: string;
+  firstRespondedAt: string | null;
+  pausedAt: string | null;
+  responseBreached: boolean;
+  resolutionBreached: boolean;
 }
 
 /** An item of GET /tickets. */
@@ -69,6 +86,7 @@ export interface TicketSummary {
   updatedAt: string;
   resolvedAt: string | null;
   closedAt: string | null;
+  sla: TicketSla;
 }
 
 /** GET /tickets/{number}. */
@@ -92,7 +110,10 @@ export interface TicketComment {
   createdAt: string;
 }
 
-/** A ticket history entry. Ticket text changes appear as {"changed": true}. */
+/**
+ * A ticket history entry. Ticket text changes appear as {"changed": true}.
+ * actor is null for system events (a missed SLA deadline).
+ */
 export interface TicketEvent {
   id: string;
   action: TicketAction;
@@ -119,6 +140,7 @@ export interface TicketListQuery {
   /** "me", "none" or a user id. */
   assignee?: string;
   requester?: "me";
+  sla?: SlaFilter;
   sort?: TicketSort;
 }
 

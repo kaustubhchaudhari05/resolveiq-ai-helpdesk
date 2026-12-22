@@ -16,6 +16,7 @@ import { renderTicketRoutes } from "../../test/renderTicketRoutes.tsx";
 import {
   makeComment,
   makeEvent,
+  makeSla,
   makeTicket,
   ME,
   ME_ID,
@@ -88,6 +89,26 @@ describe("TicketDetailPage", () => {
         .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual(["Assign to me and start", "Wait for employee", "Resolve", "Close"]);
+  });
+
+  it("shows the SLA deadlines", async () => {
+    vi.mocked(getTicket).mockResolvedValue(
+      makeTicket({
+        status: "WAITING_FOR_EMPLOYEE",
+        sla: makeSla({
+          firstRespondedAt: "2026-12-18T10:00:00Z",
+          responseBreached: true,
+          pausedAt: "2026-12-18T10:00:00Z",
+        }),
+      }),
+    );
+    renderTicketRoutes("/tickets/42", "EMPLOYEE");
+    await findTitle();
+
+    const response = screen.getByText(/, after the deadline$/);
+    expect(response).toHaveClass("sla--danger");
+    expect(screen.getByText("First response")).toBeInTheDocument();
+    expect(screen.getByText(/^Paused while waiting for the employee/)).toHaveClass("sla--muted");
   });
 
   it("assigns the agent when starting work on an unassigned ticket", async () => {

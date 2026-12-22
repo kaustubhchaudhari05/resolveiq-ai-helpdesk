@@ -4,6 +4,7 @@ import {
   TICKET_PRIORITIES,
   TICKET_STATUSES,
   type TicketEvent,
+  type UserRef,
 } from "../../types/ticket.ts";
 import { CATEGORY_LABELS, PRIORITY_LABELS, STATUS_LABELS } from "./labels.ts";
 
@@ -90,5 +91,15 @@ export function describeEvent(event: TicketEvent, nameOf: NameLookup): string[] 
     }
     case "ticket.ai_suggestion_applied":
       return ["applied AI suggestions", ...fieldPhrases(changes, "set")];
+    case "ticket.sla_breached":
+      return changes.deadline === "response"
+        ? ["recorded a missed first-response deadline"]
+        : ["recorded a missed resolution deadline"];
   }
+}
+
+/** Who did it; events without an actor come from the system (SLA check). */
+export function actorLabel(event: TicketEvent, label: (user: UserRef) => string): string {
+  if (event.actor) return label(event.actor);
+  return event.action === "ticket.sla_breached" ? "System" : "Someone";
 }

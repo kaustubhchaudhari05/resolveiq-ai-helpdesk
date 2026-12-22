@@ -38,12 +38,13 @@ describe("ticketListParams", () => {
       priority: ["HIGH"],
       assignee: "none",
       requester: "me",
+      sla: "breached",
       sort: "-priority",
     });
     expect(params.getAll("status")).toEqual(["OPEN", "IN_PROGRESS"]);
     expect(params.toString()).toBe(
       "page=2&pageSize=20&status=OPEN&status=IN_PROGRESS&priority=HIGH" +
-        "&assignee=none&requester=me&sort=-priority",
+        "&assignee=none&requester=me&sla=breached&sort=-priority",
     );
   });
 
@@ -66,6 +67,12 @@ describe("ticket service", () => {
 
   it("rejects a ticket with an unknown status", async () => {
     stubFetch({ ...makeTicket(), status: "ARCHIVED" });
+
+    await expect(getTicket(ORG_ID, 42)).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+  });
+
+  it("rejects a ticket without SLA deadlines", async () => {
+    stubFetch({ ...makeTicket(), sla: { resolutionDueAt: "2026-12-22T09:00:00Z" } });
 
     await expect(getTicket(ORG_ID, 42)).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
   });
@@ -124,6 +131,19 @@ describe("ticket service", () => {
     const event = makeEvent({
       action: "ticket.ai_suggestion_applied",
       changes: { analysisId: "a1", priority: { from: "MEDIUM", to: "HIGH" } },
+    });
+    stubFetch(pageOf([event]));
+
+    const result = await getTicketHistory(ORG_ID, 42, 1, 100);
+
+    expect(result.items).toEqual([event]);
+  });
+
+  it("accepts system history entries without an actor", async () => {
+    const event = makeEvent({
+      action: "ticket.sla_breached",
+      actor: null,
+      changes: { deadline: "response", dueAt: "2026-12-22T09:00:00Z" },
     });
     stubFetch(pageOf([event]));
 

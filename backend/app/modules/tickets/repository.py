@@ -3,14 +3,16 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import ColumnElement, case, func, select
+from sqlalchemy import ColumnElement, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.tickets.enums import TicketCategory, TicketPriority, TicketStatus
 from app.modules.tickets.models import Ticket, TicketComment
+from app.modules.tickets.sla import DONE_STATUSES, DUE_SOON
 
 
 class TicketSort(StrEnum):
@@ -22,6 +24,15 @@ class TicketSort(StrEnum):
     PRIORITY_DESC = "-priority"
     NUMBER = "number"
     NUMBER_DESC = "-number"
+    RESOLUTION_DUE_AT = "resolutionDueAt"
+    RESOLUTION_DUE_AT_DESC = "-resolutionDueAt"
+
+
+class SlaFilter(StrEnum):
+    # Not resolved or closed, and a deadline was missed.
+    BREACHED = "breached"
+    # Not resolved, closed, waiting or breached, and a deadline within DUE_SOON.
+    DUE_SOON = "due_soon"
 
 
 @dataclass(frozen=True)
@@ -34,6 +45,7 @@ class TicketFilters:
     # `assignee_id` wins over `unassigned`.
     assignee_id: uuid.UUID | None = None
     unassigned: bool = False
+    sla: SlaFilter | None = None
 
 
 _PRIORITY_RANK = case(
@@ -50,7 +62,28 @@ _SORT_COLUMNS: dict[TicketSort, ColumnElement[Any]] = {
     TicketSort.PRIORITY_DESC: _PRIORITY_RANK.desc(),
     TicketSort.NUMBER: Ticket.number.asc(),
     TicketSort.NUMBER_DESC: Ticket.number.desc(),
+    TicketSort.RESOLUTION_DUE_AT: Ticket.resolution_due_at.asc(),
+    TicketSort.RESOLUTION_DUE_AT_DESC: Ticket.resolution_due_at.desc(),
 }
+
+
+def sla_condition(sla: SlaFilter, now: datetime) -> ColumnElement[bool]:
+    in_work = Ticket.status.not_in(DONE_STATUSES)
+    breached = or_(
+        Ticket.response_breached_at.is_not(None), Ticket.resolution_breached_at.is_not(None)
+    )
+    if sla is SlaFilter.BREACHED:
+        return and_(in_work, breached)
+    soon = now + DUE_SOON
+    return and_(
+        in_work,
+        ~breached,
+        Ticket.sla_paused_at.is_(None),
+        or_(
+            Ticket.resolution_due_at <= soon,
+            and_(Ticket.first_responded_at.is_(None), Ticket.first_response_due_at <= soon),
+        ),
+    )
 
 
 class TicketRepository:
@@ -83,6 +116,7 @@ class TicketRepository:
         sort: TicketSort,
         offset: int,
         limit: int,
+        now: datetime,
     ) -> tuple[list[Ticket], int]:
         conditions: list[ColumnElement[bool]] = [Ticket.organization_id == organization_id]
         if filters.statuses:
@@ -97,6 +131,8 @@ class TicketRepository:
             conditions.append(Ticket.assignee_id == filters.assignee_id)
         elif filters.unassigned:
             conditions.append(Ticket.assignee_id.is_(None))
+        if filters.sla is not None:
+            conditions.append(sla_condition(filters.sla, now))
 
         total = int(
             await self._session.scalar(select(func.count()).select_from(Ticket).where(*conditions))

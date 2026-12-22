@@ -16,13 +16,14 @@ describe("parseListFilters", () => {
 
   it("reads valid values", () => {
     const params = new URLSearchParams(
-      "status=OPEN&priority=HIGH&category=EMAIL&assignee=me&sort=-priority&page=3",
+      "status=OPEN&priority=HIGH&category=EMAIL&assignee=me&sla=breached&sort=-priority&page=3",
     );
     expect(parseListFilters(params)).toEqual({
       status: "OPEN",
       priority: "HIGH",
       category: "EMAIL",
       assignee: "me",
+      sla: "breached",
       sort: "-priority",
       page: 3,
     });
@@ -33,6 +34,7 @@ describe("parseListFilters", () => {
     ["priority=URGENT", "priority"],
     ["category=PRINTER", "category"],
     ["assignee=someone", "assignee"],
+    ["sla=late", "sla"],
   ])("ignores an unknown value (%s)", (query, field) => {
     expect(parseListFilters(new URLSearchParams(query))).toMatchObject({ [field]: null });
   });
@@ -52,7 +54,14 @@ describe("listFiltersToParams", () => {
   });
 
   it("round-trips through the URL", () => {
-    const filters = { ...NO_FILTERS, status: "RESOLVED", assignee: "none", page: 2 } as const;
+    const filters = {
+      ...NO_FILTERS,
+      status: "RESOLVED",
+      assignee: "none",
+      sla: "due_soon",
+      sort: "resolutionDueAt",
+      page: 2,
+    } as const;
     expect(parseListFilters(listFiltersToParams(filters))).toEqual(filters);
   });
 });

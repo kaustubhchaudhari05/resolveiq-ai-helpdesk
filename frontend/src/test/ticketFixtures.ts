@@ -1,5 +1,13 @@
 import type { TicketAnalysis } from "../types/ai.ts";
-import type { Member, Page, Ticket, TicketComment, TicketEvent, UserRef } from "../types/ticket.ts";
+import type {
+  Member,
+  Page,
+  Ticket,
+  TicketComment,
+  TicketEvent,
+  TicketSla,
+  UserRef,
+} from "../types/ticket.ts";
 
 export const ORG_ID = "11111111-1111-1111-1111-111111111111";
 export const ME_ID = "aaaaaaaa-0000-0000-0000-000000000001";
@@ -9,6 +17,19 @@ export const EMMA_ID = "aaaaaaaa-0000-0000-0000-000000000003";
 export const ME: UserRef = { id: ME_ID, username: "alice.admin", email: "alice@example.test" };
 export const SAM: UserRef = { id: SAM_ID, username: "sam.agent", email: "sam@example.test" };
 export const EMMA: UserRef = { id: EMMA_ID, username: "emma.employee", email: "emma@example.test" };
+
+/** Deadlines far ahead by default, so tests not about the SLA show no marker. */
+export function makeSla(overrides: Partial<TicketSla> = {}): TicketSla {
+  return {
+    firstResponseDueAt: "2099-01-01T09:00:00Z",
+    resolutionDueAt: "2099-01-04T09:00:00Z",
+    firstRespondedAt: null,
+    pausedAt: null,
+    responseBreached: false,
+    resolutionBreached: false,
+    ...overrides,
+  };
+}
 
 export function makeTicket(overrides: Partial<Ticket> = {}): Ticket {
   return {
@@ -26,6 +47,7 @@ export function makeTicket(overrides: Partial<Ticket> = {}): Ticket {
     updatedAt: "2026-12-18T09:00:00Z",
     resolvedAt: null,
     closedAt: null,
+    sla: makeSla(),
     availableTransitions: ["IN_PROGRESS", "WAITING_FOR_EMPLOYEE", "RESOLVED", "CLOSED"],
     ...overrides,
   };

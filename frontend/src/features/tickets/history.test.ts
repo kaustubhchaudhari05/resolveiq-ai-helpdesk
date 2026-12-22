@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { makeEvent, SAM_ID } from "../../test/ticketFixtures.ts";
-import { describeEvent } from "./history.ts";
+import { makeEvent, SAM, SAM_ID } from "../../test/ticketFixtures.ts";
+import { actorLabel, describeEvent } from "./history.ts";
+import { userLabel } from "./labels.ts";
 
 const nameOf = (id: string) => (id === SAM_ID ? "sam.agent" : null);
 
@@ -83,5 +84,24 @@ describe("describeEvent", () => {
     expect(describeEvent(event, nameOf)).toEqual(["changed the status"]);
     const update = makeEvent({ action: "ticket.updated", changes: {} });
     expect(describeEvent(update, nameOf)).toEqual(["updated the ticket"]);
+  });
+});
+
+describe("missed SLA deadlines", () => {
+  it("describes the deadline", () => {
+    const missed = (deadline: string) =>
+      describeEvent(
+        makeEvent({ action: "ticket.sla_breached", actor: null, changes: { deadline } }),
+        nameOf,
+      );
+    expect(missed("response")).toEqual(["recorded a missed first-response deadline"]);
+    expect(missed("resolution")).toEqual(["recorded a missed resolution deadline"]);
+  });
+
+  it("names the system as the actor", () => {
+    const system = makeEvent({ action: "ticket.sla_breached", actor: null });
+    expect(actorLabel(system, userLabel)).toBe("System");
+    expect(actorLabel(makeEvent({ actor: null }), userLabel)).toBe("Someone");
+    expect(actorLabel(makeEvent({ actor: SAM }), userLabel)).toBe("sam.agent");
   });
 });

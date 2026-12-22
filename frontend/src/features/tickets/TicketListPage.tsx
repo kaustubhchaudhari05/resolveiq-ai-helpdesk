@@ -3,9 +3,11 @@ import { Link, useSearchParams } from "react-router";
 
 import { ErrorNotice } from "../../components/ErrorNotice.tsx";
 import { useApiQuery } from "../../hooks/useApiQuery.ts";
+import { useNow } from "../../hooks/useNow.ts";
 import { isOneOf } from "../../lib/api/validate.ts";
 import { listTickets, ticketListParams } from "../../services/ticketService.ts";
 import {
+  SLA_FILTERS,
   TICKET_CATEGORIES,
   TICKET_PRIORITIES,
   TICKET_SORTS,
@@ -31,7 +33,8 @@ import {
   type AssigneeFilter,
   type ListFilters,
 } from "./listFilters.ts";
-import { PriorityBadge, StatusBadge } from "./TicketBadges.tsx";
+import { SLA_FILTER_LABELS, slaFlag } from "./sla.ts";
+import { PriorityBadge, SlaBadge, StatusBadge } from "./TicketBadges.tsx";
 import { useWorkspace } from "./workspace.ts";
 import { useRealtimeEvent } from "../realtime/realtimeContext.ts";
 
@@ -79,7 +82,13 @@ function FilterSelect<T extends string>({
   );
 }
 
+function SlaCell({ ticket, now }: { ticket: TicketSummary; now: number }) {
+  const flag = slaFlag(ticket, now);
+  return <td>{flag ? <SlaBadge flag={flag} /> : "—"}</td>;
+}
+
 function TicketTable({ tickets, isStaff }: { tickets: TicketSummary[]; isStaff: boolean }) {
+  const now = useNow();
   return (
     <div className="table-wrap">
       <table className="data-table">
@@ -90,6 +99,7 @@ function TicketTable({ tickets, isStaff }: { tickets: TicketSummary[]; isStaff: 
             <th scope="col">Title</th>
             <th scope="col">Status</th>
             <th scope="col">Priority</th>
+            <th scope="col">SLA</th>
             <th scope="col">Category</th>
             {isStaff && <th scope="col">Requester</th>}
             <th scope="col">Assignee</th>
@@ -109,6 +119,7 @@ function TicketTable({ tickets, isStaff }: { tickets: TicketSummary[]; isStaff: 
               <td>
                 <PriorityBadge priority={ticket.priority} />
               </td>
+              <SlaCell ticket={ticket} now={now} />
               <td>{ticket.category ? CATEGORY_LABELS[ticket.category] : "—"}</td>
               {isStaff && <td>{userLabel(ticket.requester)}</td>}
               <td>{userLabel(ticket.assignee)}</td>
@@ -200,6 +211,16 @@ export function TicketListPage() {
             }}
           />
         )}
+        <FilterSelect
+          label="SLA"
+          value={filters.sla}
+          values={SLA_FILTERS}
+          labels={SLA_FILTER_LABELS}
+          anyLabel="Any SLA state"
+          onChange={(sla) => {
+            update({ sla });
+          }}
+        />
         <FilterSelect
           label="Sort"
           value={filters.sort}

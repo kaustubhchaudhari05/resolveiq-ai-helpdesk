@@ -9,6 +9,9 @@ from app.infrastructure.tasks import QueueUnavailableError
 
 ANALYZE_TICKET_TASK = "ai.analyze_ticket"
 INDEX_DOCUMENT_TASK = "knowledge.index_document"
+# Periodic jobs, started by `celery beat` (see create_worker_app).
+SLA_CHECK_TASK = "sla.check"
+NOTIFICATIONS_CLEANUP_TASK = "notifications.cleanup"
 QUEUE_NAME = "resolveiq"
 
 # Seconds; publishing to a broker that is down must fail fast.

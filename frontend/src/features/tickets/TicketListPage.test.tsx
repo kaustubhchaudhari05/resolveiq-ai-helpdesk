@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../lib/api/client.ts";
 import { listTickets } from "../../services/ticketService.ts";
 import { renderTicketRoutes } from "../../test/renderTicketRoutes.tsx";
-import { EMMA, makeTicket, ORG_ID, pageOf, SAM } from "../../test/ticketFixtures.ts";
+import { EMMA, makeSla, makeTicket, ORG_ID, pageOf, SAM } from "../../test/ticketFixtures.ts";
 
 vi.mock("../../services/ticketService.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/ticketService.ts")>()),
@@ -76,6 +76,26 @@ describe("TicketListPage", () => {
       assignee: "me",
     });
     expect(screen.getByLabelText("Status")).toHaveValue("RESOLVED");
+  });
+
+  it("marks overdue tickets and filters by SLA state", async () => {
+    vi.mocked(listTickets).mockResolvedValue(
+      pageOf([makeTicket({ sla: makeSla({ resolutionBreached: true }) })]),
+    );
+    const user = userEvent.setup();
+    renderTicketRoutes("/tickets", "SUPPORT_AGENT");
+    await screen.findByRole("link", { name: "VPN drops every hour" });
+    expect(screen.getByRole("columnheader", { name: "SLA" })).toBeInTheDocument();
+    expect(within(screen.getAllByRole("row")[1] as HTMLElement).getByText("Overdue")).toHaveClass(
+      "badge--sla-overdue",
+    );
+
+    await user.selectOptions(screen.getByLabelText("SLA"), "due_soon");
+    expect(screen.getByTestId("location")).toHaveTextContent("/tickets?sla=due_soon");
+    expect(lastQuery()).toMatchObject({ page: 1, sla: "due_soon" });
+
+    await user.selectOptions(screen.getByLabelText("Sort"), "resolutionDueAt");
+    expect(lastQuery()).toMatchObject({ sla: "due_soon", sort: "resolutionDueAt" });
   });
 
   it("puts a changed filter in the URL and starts again at page 1", async () => {

@@ -1,6 +1,7 @@
 """Ticket and comment tables: constraints, defaults and cascades in PostgreSQL."""
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -61,6 +62,8 @@ def ticket(world: World, number: int = 1, **overrides: Any) -> Ticket:
         "requester_id": world.alice.id,
         "title": "Laptop does not start",
         "description": "Black screen after the update.",
+        "first_response_due_at": datetime.now(UTC),
+        "resolution_due_at": datetime.now(UTC),
     }
     values.update(overrides)
     return Ticket(**values)
@@ -93,8 +96,9 @@ async def test_server_defaults(migrated_database_url: str, world: World) -> None
     ticket_id = uuid.uuid4()
     await execute(
         migrated_database_url,
-        "INSERT INTO tickets (id, organization_id, number, requester_id, title, description) "
-        "VALUES (:id, :org, 1, :requester, 'Title', 'Description')",
+        "INSERT INTO tickets (id, organization_id, number, requester_id, title, description, "
+        "first_response_due_at, resolution_due_at) "
+        "VALUES (:id, :org, 1, :requester, 'Title', 'Description', now(), now())",
         id=ticket_id,
         org=world.acme.id,
         requester=world.alice.id,
@@ -203,11 +207,14 @@ async def test_comment_body_length_is_enforced(
 
 INSERT_WITH_UNKNOWN = {
     "status": "INSERT INTO tickets (organization_id, number, requester_id, title, description, "
-    "status) VALUES (:org, 1, :requester, 'Title', 'Description', 'URGENT')",
+    "status, first_response_due_at, resolution_due_at) "
+    "VALUES (:org, 1, :requester, 'Title', 'Description', 'URGENT', now(), now())",
     "priority": "INSERT INTO tickets (organization_id, number, requester_id, title, description, "
-    "priority) VALUES (:org, 1, :requester, 'Title', 'Description', 'URGENT')",
+    "priority, first_response_due_at, resolution_due_at) "
+    "VALUES (:org, 1, :requester, 'Title', 'Description', 'URGENT', now(), now())",
     "category": "INSERT INTO tickets (organization_id, number, requester_id, title, description, "
-    "category) VALUES (:org, 1, :requester, 'Title', 'Description', 'URGENT')",
+    "category, first_response_due_at, resolution_due_at) "
+    "VALUES (:org, 1, :requester, 'Title', 'Description', 'URGENT', now(), now())",
 }
 
 

@@ -12,9 +12,10 @@ from app.modules.audit.models import AuditAction, AuditEvent, AuditTargetType
 
 @dataclass(frozen=True)
 class AuditContext:
-    """Who is acting, and the request to link the event to in the logs."""
+    """Who is acting (None: the system), and the request to link the event to
+    in the logs."""
 
-    actor_id: uuid.UUID
+    actor_id: uuid.UUID | None
     request_id: str | None = None
 
 
@@ -49,3 +50,6 @@ def record(
     )
     session.add(event)
     return event
+
+
+SYSTEM = AuditContext(actor_id=None)

@@ -19,6 +19,7 @@ import {
   type TicketComment,
   type TicketEvent,
   type TicketListQuery,
+  type TicketSla,
   type TicketSummary,
   type UserRef,
 } from "../types/ticket.ts";
@@ -29,6 +30,18 @@ export function isUserRef(value: unknown): value is UserRef {
     typeof value.id === "string" &&
     isNullableString(value.username) &&
     isNullableString(value.email)
+  );
+}
+
+function isTicketSla(value: unknown): value is TicketSla {
+  return (
+    isRecord(value) &&
+    typeof value.firstResponseDueAt === "string" &&
+    typeof value.resolutionDueAt === "string" &&
+    isNullableString(value.firstRespondedAt) &&
+    isNullableString(value.pausedAt) &&
+    typeof value.responseBreached === "boolean" &&
+    typeof value.resolutionBreached === "boolean"
   );
 }
 
@@ -47,7 +60,8 @@ function isTicketSummary(value: unknown): value is TicketSummary {
     typeof value.createdAt === "string" &&
     typeof value.updatedAt === "string" &&
     isNullableString(value.resolvedAt) &&
-    isNullableString(value.closedAt)
+    isNullableString(value.closedAt) &&
+    isTicketSla(value.sla)
   );
 }
 
@@ -107,6 +121,7 @@ export function ticketListParams(query: TicketListQuery): URLSearchParams {
   for (const value of query.category ?? []) params.append("category", value);
   if (query.assignee !== undefined) params.set("assignee", query.assignee);
   if (query.requester !== undefined) params.set("requester", query.requester);
+  if (query.sla !== undefined) params.set("sla", query.sla);
   if (query.sort !== undefined) params.set("sort", query.sort);
   return params;
 }

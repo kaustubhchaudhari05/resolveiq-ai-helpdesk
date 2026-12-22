@@ -5,7 +5,7 @@ import { useApiQuery } from "../../hooks/useApiQuery.ts";
 import { MAX_PAGE_SIZE, collectPages } from "../../lib/api/pages.ts";
 import { getTicketHistory } from "../../services/ticketService.ts";
 import type { Ticket } from "../../types/ticket.ts";
-import { describeEvent, type NameLookup } from "./history.ts";
+import { actorLabel, describeEvent, type NameLookup } from "./history.ts";
 import { formatDateTime, userLabel } from "./labels.ts";
 import { useWorkspace } from "./workspace.ts";
 
@@ -49,7 +49,7 @@ export function TicketHistory({ ticket, nameOf }: { ticket: Ticket; nameOf: Name
           {state.data.items.map((event) => (
             <li key={event.id}>
               <time dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time>{" "}
-              <strong>{event.actor ? userLabel(event.actor) : "Someone"}</strong>{" "}
+              <strong>{actorLabel(event, userLabel)}</strong>{" "}
               {describeEvent(event, nameOf).join("; ")}
             </li>
           ))}

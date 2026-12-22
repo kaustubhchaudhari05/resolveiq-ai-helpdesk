@@ -22,6 +22,8 @@ class NotificationKind(StrEnum):
     TICKET_ASSIGNED = "ticket.assigned"
     TICKET_STATUS_CHANGED = "ticket.status_changed"
     TICKET_COMMENTED = "ticket.commented"
+    # From the scheduled SLA check; data `{"deadline": "response"|"resolution"}`.
+    TICKET_SLA_BREACHED = "ticket.sla_breached"
 
 
 def _values(enum_type: type[StrEnum]) -> str:
@@ -63,7 +65,7 @@ class Notification(Base):
     organization_id: Mapped[uuid.UUID] = mapped_column()
     ticket_id: Mapped[uuid.UUID] = mapped_column()
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    # Who did it (None once that user is deleted).
+    # Who did it (None for the system, or once that user is deleted).
     actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     kind: Mapped[NotificationKind] = mapped_column(StrEnumText(NotificationKind))
     data: Mapped[dict[str, Any]] = mapped_column(
