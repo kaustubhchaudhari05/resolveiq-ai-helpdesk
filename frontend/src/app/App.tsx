@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { BrowserRouter, Link, Route, Routes } from "react-router";
 
 import { AppHeader } from "../components/AppHeader.tsx";
@@ -8,6 +9,7 @@ import { AskPage } from "../features/knowledge/AskPage.tsx";
 import { KnowledgeDocumentPage } from "../features/knowledge/KnowledgeDocumentPage.tsx";
 import { KnowledgeListPage } from "../features/knowledge/KnowledgeListPage.tsx";
 import { CurrentOrganization } from "../features/organizations/CurrentOrganization.tsx";
+import { useOrganizations } from "../features/organizations/organizationContext.ts";
 import { OrganizationProvider } from "../features/organizations/OrganizationProvider.tsx";
 import { RequireOrganization } from "../features/organizations/RequireOrganization.tsx";
 import { RealtimeProvider } from "../features/realtime/RealtimeProvider.tsx";
@@ -66,22 +68,31 @@ function AppRoutes() {
         <RequireOrganization>
           {(organizationId) => (
             // A new key per organization: no page keeps another organization's state.
-            <RealtimeProvider key={organizationId} organizationId={organizationId}>
-              <Routes>
-                <Route path="/" element={<HomePage />} />
-                <Route path="/tickets" element={<TicketListPage />} />
-                <Route path="/tickets/new" element={<TicketCreatePage />} />
-                <Route path="/tickets/:number" element={<TicketDetailPage />} />
-                <Route path="/knowledge" element={<KnowledgeListPage />} />
-                <Route path="/knowledge/:documentId" element={<KnowledgeDocumentPage />} />
-                <Route path="/ask" element={<AskPage />} />
-                <Route path="*" element={<PageNotFound />} />
-              </Routes>
-            </RealtimeProvider>
+            <Routes key={organizationId}>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/tickets" element={<TicketListPage />} />
+              <Route path="/tickets/new" element={<TicketCreatePage />} />
+              <Route path="/tickets/:number" element={<TicketDetailPage />} />
+              <Route path="/knowledge" element={<KnowledgeListPage />} />
+              <Route path="/knowledge/:documentId" element={<KnowledgeDocumentPage />} />
+              <Route path="/ask" element={<AskPage />} />
+              <Route path="*" element={<PageNotFound />} />
+            </Routes>
           )}
         </RequireOrganization>
       );
   }
+}
+
+/** One realtime socket for the selected organization (header bell and pages). */
+function WorkspaceRealtime({ children }: { children: ReactNode }) {
+  const { current } = useOrganizations();
+  if (current === null) return children;
+  return (
+    <RealtimeProvider key={current.organizationId} organizationId={current.organizationId}>
+      {children}
+    </RealtimeProvider>
+  );
 }
 
 export function App({ authClient }: { authClient: AuthClient }) {
@@ -89,14 +100,16 @@ export function App({ authClient }: { authClient: AuthClient }) {
     <BrowserRouter>
       <AuthProvider client={authClient}>
         <OrganizationProvider>
-          <a className="skip-link" href="#main">
-            Skip to content
-          </a>
-          <AppHeader />
-          <main id="main" className="app-main" tabIndex={-1}>
-            <h1>IT helpdesk</h1>
-            <AppRoutes />
-          </main>
+          <WorkspaceRealtime>
+            <a className="skip-link" href="#main">
+              Skip to content
+            </a>
+            <AppHeader />
+            <main id="main" className="app-main" tabIndex={-1}>
+              <h1>IT helpdesk</h1>
+              <AppRoutes />
+            </main>
+          </WorkspaceRealtime>
         </OrganizationProvider>
       </AuthProvider>
     </BrowserRouter>

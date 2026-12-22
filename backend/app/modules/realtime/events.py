@@ -19,6 +19,8 @@ class EventType(StrEnum):
     KNOWLEDGE_DOCUMENT_CHANGED = "knowledge_document.changed"
     # The listed users' memberships changed: their connections re-read it.
     MEMBERSHIP_CHANGED = "membership.changed"
+    # A notification for one user (the header bell reloads).
+    NOTIFICATION_CREATED = "notification.created"
 
 
 @dataclass(frozen=True)
@@ -140,4 +142,15 @@ def membership_changed(organization_id: uuid.UUID, user_id: uuid.UUID) -> Event:
         EventType.MEMBERSHIP_CHANGED,
         organization_id,
         Audience(user_ids=frozenset({user_id})),
+    )
+
+
+def notification_created(
+    organization_id: uuid.UUID, user_id: uuid.UUID, notification_id: uuid.UUID
+) -> Event:
+    return Event(
+        EventType.NOTIFICATION_CREATED,
+        organization_id,
+        Audience(user_ids=frozenset({user_id})),
+        {"notificationId": str(notification_id)},
     )

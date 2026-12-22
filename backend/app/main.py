@@ -18,6 +18,7 @@ from app.api.routes import (
     health,
     knowledge,
     me,
+    notifications,
     organizations,
     realtime,
     tickets,
@@ -131,6 +132,7 @@ def create_app(
     app.include_router(audit.router, prefix=API_PREFIX)
     app.include_router(ai.router, prefix=API_PREFIX)
     app.include_router(knowledge.router, prefix=API_PREFIX)
+    app.include_router(notifications.router, prefix=API_PREFIX)
     app.include_router(realtime.router, prefix=API_PREFIX)
 
     # Middleware added last runs first: RequestContextMiddleware is outermost.

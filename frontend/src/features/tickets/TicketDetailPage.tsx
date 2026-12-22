@@ -199,7 +199,8 @@ export function TicketDetailPage() {
     number === null ? null : `${organizationId}/tickets/${String(number)}`,
     (signal) => getTicket(organizationId, number ?? 0, signal),
   );
-  useRealtimeEvent(["ticket.changed"], (event) => {
+  // A comment can change the ticket too (a requester's reply restarts work).
+  useRealtimeEvent(["ticket.changed", "ticket.commented"], (event) => {
     if (event.type === "resync" || event.ticketNumber === number) ticket.reload();
   });
 

@@ -1,6 +1,7 @@
 """Events for domain objects, and the lookups the worker needs to build them."""
 
 import uuid
+from collections.abc import Iterable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.ai.models import TicketAiAnalysis
 from app.modules.ai.repository import AnalysisRepository
 from app.modules.knowledge.models import DocumentVisibility, KnowledgeDocument
+from app.modules.notifications.models import Notification
 from app.modules.realtime import events
 from app.modules.realtime.events import Event
 from app.modules.tickets.models import Ticket
@@ -41,6 +43,10 @@ def document_changed(
         visible_to_everyone=was_visible_to_everyone
         or document.visibility is DocumentVisibility.EVERYONE,
     )
+
+
+def notifications_created(notifications: Iterable[Notification]) -> list[Event]:
+    return [events.notification_created(n.organization_id, n.user_id, n.id) for n in notifications]
 
 
 async def analysis_event(session: AsyncSession, analysis_id: uuid.UUID) -> Event | None:

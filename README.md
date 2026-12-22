@@ -175,6 +175,10 @@ Never edit a migration that has been applied; add a new one.
   `X-Organization-Id: <organization uuid>` header. Missing or not a UUID →
   `400`; not a member of that organization (or it does not exist) → `403`.
   `SUPER_ADMIN` needs a membership too. See [docs/security.md](docs/security.md).
+- Notifications: `GET /api/v1/notifications` (`page`, `pageSize`, `unread`;
+  returns `unreadCount`), `POST /api/v1/notifications/{id}/read`, `POST
+  /api/v1/notifications/read-all`; the caller's own, in the selected
+  organization.
 - Realtime: `GET /api/v1/ws` (WebSocket). Send `{"type": "auth", "token",
   "organizationId"}` first; the server answers `{"type": "ready"}`, then sends
   events with ids only and `{"type": "ping"}` (answer `{"type": "pong"}`).
@@ -253,6 +257,8 @@ Pages (React Router, real URLs, so reload, back and links work):
 - Ticket and comment text is rendered as plain text, never as HTML.
 - AI suggestions need the worker (see Quick start step 4); see
   [docs/ai-and-rag.md](docs/ai-and-rag.md#in-the-browser).
+- The bell in the header shows unread notifications (assigned to you, status
+  changes, comments on your tickets); opening one marks it read.
 - After a fresh sign-in you land on `/`; a reload keeps the current page.
 
 Try it: start Keycloak, the backend on 8001 and `npm run dev`, open

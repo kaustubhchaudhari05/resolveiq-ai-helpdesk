@@ -14,6 +14,13 @@ import { App } from "./App.tsx";
 vi.mock("../services/healthService.ts", () => ({
   getHealth: vi.fn(() => Promise.resolve({ status: "ok", checks: { database: "ok" } })),
 }));
+vi.mock("../services/notificationService.ts", () => ({
+  listNotifications: vi.fn(() =>
+    Promise.resolve({ items: [], total: 0, unreadCount: 0, page: 1, pageSize: 20 }),
+  ),
+  markNotificationRead: vi.fn(),
+  markAllNotificationsRead: vi.fn(),
+}));
 vi.mock("../services/meService.ts", () => ({
   getMe: vi.fn(),
   getCurrentOrganization: vi.fn(),

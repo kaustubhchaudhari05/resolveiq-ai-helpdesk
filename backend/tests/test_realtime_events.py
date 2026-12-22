@@ -189,3 +189,15 @@ async def test_in_memory_bus_records_and_delivers() -> None:
 
     assert bus.published == [event, event, event]
     assert received == [event]
+
+
+def test_notification_events_go_to_the_recipient_only() -> None:
+    notification_id = uuid.uuid4()
+    event = events.notification_created(ORG, EMPLOYEE, notification_id)
+
+    assert event.audience.includes(EMPLOYEE, is_staff=False)
+    assert not event.audience.includes(STAFF, is_staff=True)
+    assert json.loads(event.client_message()) == {
+        "type": "notification.created",
+        "notificationId": str(notification_id),
+    }

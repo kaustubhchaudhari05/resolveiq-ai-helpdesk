@@ -317,7 +317,9 @@ async def update_ticket(
     """Fields, assignee and status in one change. Staff edit everything; the
     requester may edit title/description while OPEN and make requester moves."""
     view = await service.update_ticket(session, viewer_of(tenant), number, body.changes())
-    events.publish(realtime.ticket_changed(view.ticket))
+    events.publish(
+        realtime.ticket_changed(view.ticket), *realtime.notifications_created(view.notifications)
+    )
     return TicketOut.of(view)
 
 
@@ -353,7 +355,10 @@ async def add_comment(
         session, viewer_of(tenant), number, body=body.body, is_internal=body.is_internal
     )
     if view.ticket is not None:
-        events.publish(realtime.ticket_commented(view.ticket, is_internal=body.is_internal))
+        events.publish(
+            realtime.ticket_commented(view.ticket, is_internal=body.is_internal),
+            *realtime.notifications_created(view.notifications),
+        )
     return CommentOut.of(view)
 
 

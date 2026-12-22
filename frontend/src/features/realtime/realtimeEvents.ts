@@ -9,6 +9,7 @@ export type RealtimeEvent =
   | { type: "ai_analysis.changed"; ticketNumber: number; status: string }
   | { type: "knowledge_document.changed"; documentId: string; indexStatus: string | null }
   | { type: "membership.changed" }
+  | { type: "notification.created"; notificationId: string }
   /** Local: the socket is live again after a gap; events may have been missed. */
   | { type: "resync" };
 
@@ -49,6 +50,10 @@ export function parseServerMessage(text: string): ServerMessage | null {
     case "ai_analysis.changed":
       return isNumber(data.ticketNumber) && isString(data.status)
         ? { type: data.type, ticketNumber: data.ticketNumber, status: data.status }
+        : null;
+    case "notification.created":
+      return isString(data.notificationId)
+        ? { type: data.type, notificationId: data.notificationId }
         : null;
     case "knowledge_document.changed":
       return isString(data.documentId) && (data.indexStatus === null || isString(data.indexStatus))

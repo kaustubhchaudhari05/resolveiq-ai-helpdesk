@@ -283,7 +283,26 @@ failed change leaves no event.
 - **Logging.** Connections log organization, user, close code and reason;
   tokens and message contents are never logged.
 
-## 10. Tests
+## 10. Notifications
+
+- A notification belongs to one user in one organization and one ticket
+  (composite foreign key: same organization as the ticket; deleted with it).
+  It stores ids and statuses only, never ticket or comment text.
+- Who is notified (never the person who acted): the new assignee when someone
+  else assigns them; the requester when staff change the status; the assignee
+  when the requester changes it; requester and assignee for public comments;
+  only the assignee for internal notes. Recipients are checked when the
+  notification is written: still a member, allowed to see the ticket
+  (requester or `ticket:read_all`) and, for internal notes,
+  `comment:internal`.
+- Reading re-checks visibility in the query: a user whose role changed no
+  longer sees notifications about other people's tickets or internal notes.
+- `GET /notifications`, `POST /notifications/{id}/read` and `POST
+  /notifications/read-all` act only on the caller's own notifications in the
+  `X-Organization-Id` organization; anyone else's id is `404`.
+- `notification.created` events go over the socket to the recipient only.
+
+## 11. Tests
 
 `backend/tests/integration/test_organizations_api.py` covers:
 

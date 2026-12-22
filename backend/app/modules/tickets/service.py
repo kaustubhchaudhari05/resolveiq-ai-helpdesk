@@ -4,7 +4,7 @@ organization. A ticket the viewer may not see is "not found"."""
 
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,9 @@ from app.modules.audit import queries as audit_queries
 from app.modules.audit.models import AuditAction, AuditTargetType
 from app.modules.audit.queries import EventPage
 from app.modules.audit.service import AuditContext, change, record
+from app.modules.notifications import rules as notification_rules
+from app.modules.notifications import service as notifications
+from app.modules.notifications.models import Notification
 from app.modules.organizations.repository import MembershipRepository, OrganizationRepository
 from app.modules.tickets.enums import TicketCategory, TicketPriority, TicketStatus
 from app.modules.tickets.models import Ticket, TicketComment
@@ -61,6 +64,8 @@ class TicketView:
     ticket: Ticket
     users: UserDirectory
     available_transitions: list[TicketStatus]
+    # Created by this change (the route announces them after the commit).
+    notifications: tuple[Notification, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -69,6 +74,7 @@ class CommentView:
     users: UserDirectory
     # Set for a newly added comment (its ticket may have changed status too).
     ticket: Ticket | None = None
+    notifications: tuple[Notification, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -343,6 +349,7 @@ async def update_ticket(
             {"assigneeId": change(ticket.assignee_id, assignee_id)},
         )
     status_before = ticket.status
+    assignee_before = ticket.assignee_id
 
     if "title" in changes.fields and changes.title is not None:
         ticket.title = changes.title
@@ -361,9 +368,22 @@ async def update_ticket(
         ticket.closed_at = status_result.closed_at
     _record_status(session, viewer, ticket, status_before)
 
+    planned = notification_rules.for_assignment(
+        viewer.user_id, assignee_before, ticket.assignee_id
+    ) + notification_rules.for_status(
+        viewer.user_id,
+        actor_is_staff=viewer.can_manage,
+        requester_id=ticket.requester_id,
+        assignee_id=ticket.assignee_id,
+        before=status_before,
+        after=ticket.status,
+    )
+    created = await notifications.notify(session, ticket, viewer.user_id, planned)
+
     await session.flush()
     await session.refresh(ticket)
-    return await _view(session, viewer, ticket)
+    view = await _view(session, viewer, ticket)
+    return replace(view, notifications=tuple(created))
 
 
 # --- comments ----------------------------------------------------------------------
@@ -418,7 +438,17 @@ async def add_comment(
         ticket.closed_at = result.closed_at
         _record_status(session, viewer, ticket, status_before)
 
+    # A reply that also moves the ticket back to work is one notification (the
+    # comment), not two.
+    planned = notification_rules.for_comment(
+        viewer.user_id,
+        requester_id=ticket.requester_id,
+        assignee_id=ticket.assignee_id,
+        is_internal=is_internal,
+    )
+    created = await notifications.notify(session, ticket, viewer.user_id, planned)
+
     await session.flush()
     await session.refresh(comment)
     users = await UserRepository(session).directory([comment.author_id])
-    return CommentView(comment, users, ticket)
+    return CommentView(comment, users, ticket, tuple(created))
