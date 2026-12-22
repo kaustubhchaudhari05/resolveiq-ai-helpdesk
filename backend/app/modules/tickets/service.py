@@ -3,10 +3,11 @@ enforce visibility, field permissions and the status workflow inside one
 organization. A ticket the viewer may not see is "not found"."""
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ConflictError, ForbiddenError, NotFoundError
@@ -15,6 +16,7 @@ from app.modules.audit import queries as audit_queries
 from app.modules.audit.models import AuditAction, AuditTargetType
 from app.modules.audit.queries import EventPage
 from app.modules.audit.service import AuditContext, change, record
+from app.modules.incidents.models import Incident
 from app.modules.notifications import rules as notification_rules
 from app.modules.notifications import service as notifications
 from app.modules.notifications.models import Notification
@@ -67,6 +69,21 @@ class TicketView:
     available_transitions: list[TicketStatus]
     # Created by this change (the route announces them after the commit).
     notifications: tuple[Notification, ...] = ()
+    # The incident the ticket is part of (number, title, status are shown even
+    # to the requester).
+    incident: Incident | None = None
+
+
+async def incidents_by_id(
+    session: AsyncSession, organization_id: uuid.UUID, ids: Iterable[uuid.UUID | None]
+) -> dict[uuid.UUID, Incident]:
+    wanted = {i for i in ids if i is not None}
+    if not wanted:
+        return {}
+    rows = await session.scalars(
+        select(Incident).where(Incident.organization_id == organization_id, Incident.id.in_(wanted))
+    )
+    return {incident.id: incident for incident in rows}
 
 
 @dataclass(frozen=True)
@@ -147,7 +164,9 @@ def _transitions_for(viewer: Viewer, ticket: Ticket) -> list[TicketStatus]:
 
 async def _view(session: AsyncSession, viewer: Viewer, ticket: Ticket) -> TicketView:
     users = await UserRepository(session).directory([ticket.requester_id, ticket.assignee_id])
-    return TicketView(ticket, users, _transitions_for(viewer, ticket))
+    incidents = await incidents_by_id(session, ticket.organization_id, [ticket.incident_id])
+    incident = None if ticket.incident_id is None else incidents.get(ticket.incident_id)
+    return TicketView(ticket, users, _transitions_for(viewer, ticket), incident=incident)
 
 
 async def _visible_ticket(
@@ -290,7 +309,19 @@ async def list_tickets(
     users = await UserRepository(session).directory(
         user_id for ticket in tickets for user_id in (ticket.requester_id, ticket.assignee_id)
     )
-    return [TicketView(t, users, _transitions_for(viewer, t)) for t in tickets], total
+    incidents = await incidents_by_id(
+        session, viewer.organization_id, (t.incident_id for t in tickets)
+    )
+    views = [
+        TicketView(
+            t,
+            users,
+            _transitions_for(viewer, t),
+            incident=None if t.incident_id is None else incidents.get(t.incident_id),
+        )
+        for t in tickets
+    ]
+    return views, total
 
 
 async def ticket_history(

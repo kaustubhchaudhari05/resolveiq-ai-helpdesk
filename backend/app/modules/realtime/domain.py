@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.ai.models import TicketAiAnalysis
 from app.modules.ai.repository import AnalysisRepository
+from app.modules.incidents.models import Incident
 from app.modules.knowledge.models import DocumentVisibility, KnowledgeDocument
 from app.modules.notifications.models import Notification
 from app.modules.realtime import events
@@ -43,6 +44,10 @@ def document_changed(
         visible_to_everyone=was_visible_to_everyone
         or document.visibility is DocumentVisibility.EVERYONE,
     )
+
+
+def incident_changed(incident: Incident) -> Event:
+    return events.incident_changed(incident.organization_id, incident.number)
 
 
 def notifications_created(notifications: Iterable[Notification]) -> list[Event]:

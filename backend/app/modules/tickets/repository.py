@@ -46,6 +46,8 @@ class TicketFilters:
     assignee_id: uuid.UUID | None = None
     unassigned: bool = False
     sla: SlaFilter | None = None
+    # Only tickets linked to this incident.
+    incident_id: uuid.UUID | None = None
 
 
 _PRIORITY_RANK = case(
@@ -133,6 +135,8 @@ class TicketRepository:
             conditions.append(Ticket.assignee_id.is_(None))
         if filters.sla is not None:
             conditions.append(sla_condition(filters.sla, now))
+        if filters.incident_id is not None:
+            conditions.append(Ticket.incident_id == filters.incident_id)
 
         total = int(
             await self._session.scalar(select(func.count()).select_from(Ticket).where(*conditions))

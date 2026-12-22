@@ -20,6 +20,11 @@ class AuditAction(StrEnum):
     TICKET_AI_SUGGESTION_APPLIED = "ticket.ai_suggestion_applied"
     # Written by the scheduled SLA check (no actor).
     TICKET_SLA_BREACHED = "ticket.sla_breached"
+    # Linked to, moved between or unlinked from incidents.
+    TICKET_INCIDENT_CHANGED = "ticket.incident_changed"
+    INCIDENT_CREATED = "incident.created"
+    INCIDENT_UPDATED = "incident.updated"
+    INCIDENT_STATUS_CHANGED = "incident.status_changed"
     ORGANIZATION_CREATED = "organization.created"
     ORGANIZATION_RENAMED = "organization.renamed"
     MEMBERSHIP_ADDED = "membership.added"
@@ -35,6 +40,7 @@ class AuditTargetType(StrEnum):
     MEMBERSHIP = "membership"
     ORGANIZATION = "organization"
     KNOWLEDGE_DOCUMENT = "knowledge_document"
+    INCIDENT = "incident"
 
 
 def _values(enum_type: type[StrEnum]) -> str:

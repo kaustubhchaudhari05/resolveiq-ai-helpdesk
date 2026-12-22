@@ -6,7 +6,9 @@ import { isNotFound, useApiQuery, type QueryState } from "../../hooks/useApiQuer
 import { useNow } from "../../hooks/useNow.ts";
 import { listAllMembers } from "../../services/memberService.ts";
 import { getTicket } from "../../services/ticketService.ts";
-import type { Member, Ticket } from "../../types/ticket.ts";
+import type { Member, Ticket, TicketIncidentRef } from "../../types/ticket.ts";
+import { IncidentStatusBadge } from "../incidents/IncidentBadges.tsx";
+import { INCIDENT_STATUS_LABELS, incidentName } from "../incidents/labels.ts";
 import type { NameLookup } from "./history.ts";
 import { CATEGORY_LABELS, formatDateTime, userLabel } from "./labels.ts";
 import { TicketAiPanel } from "./TicketAiPanel.tsx";
@@ -40,6 +42,27 @@ function NotFound() {
         <Link to="/tickets">Back to tickets</Link>
       </p>
     </section>
+  );
+}
+
+/** Staff get a link to the incident; requesters only its title and status. */
+function IncidentNote({ incident, isStaff }: { incident: TicketIncidentRef; isStaff: boolean }) {
+  const status = INCIDENT_STATUS_LABELS[incident.status];
+  if (isStaff) {
+    return (
+      <p className="incident-note">
+        Part of incident{" "}
+        <Link to={`/incidents/${String(incident.number)}`}>
+          {incidentName(incident.number)} {incident.title}
+        </Link>{" "}
+        <IncidentStatusBadge status={incident.status} />
+      </p>
+    );
+  }
+  return (
+    <p className="incident-note">
+      Part of a known issue: {incident.title} ({status.toLowerCase()})
+    </p>
   );
 }
 
@@ -177,6 +200,8 @@ function TicketView({
           </div>
         ))}
       </dl>
+
+      {ticket.incident && <IncidentNote incident={ticket.incident} isStaff={isStaff} />}
 
       <TicketStatusActions ticket={ticket} onUpdated={handleUpdated} />
 

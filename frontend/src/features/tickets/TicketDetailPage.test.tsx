@@ -388,4 +388,30 @@ describe("TicketDetailPage realtime", () => {
       expect(getTicket).toHaveBeenCalledTimes(2);
     });
   });
+
+  it("links staff to the ticket's incident", async () => {
+    vi.mocked(getTicket).mockResolvedValue(
+      makeTicket({ incident: { number: 3, title: "VPN outage", status: "IDENTIFIED" } }),
+    );
+    renderTicketRoutes("/tickets/42", "SUPPORT_AGENT");
+
+    const link = await screen.findByRole("link", { name: "INC-3 VPN outage" });
+    expect(link).toHaveAttribute("href", "/incidents/3");
+    expect(screen.getByText("Identified")).toBeInTheDocument();
+  });
+
+  it("tells the requester the ticket is part of a known issue", async () => {
+    vi.mocked(getTicket).mockResolvedValue(
+      makeTicket({
+        availableTransitions: [],
+        incident: { number: 3, title: "VPN outage", status: "MONITORING" },
+      }),
+    );
+    renderTicketRoutes("/tickets/42", "EMPLOYEE");
+
+    expect(
+      await screen.findByText("Part of a known issue: VPN outage (monitoring)"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /INC-3/ })).not.toBeInTheDocument();
+  });
 });

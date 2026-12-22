@@ -40,6 +40,10 @@ class Permission(StrEnum):
     KNOWLEDGE_READ_ALL = "knowledge:read_all"
     # Upload, edit and delete knowledge documents (audited).
     KNOWLEDGE_MANAGE = "knowledge:manage"
+    # Read incidents (staff; requesters see only the note on their ticket).
+    INCIDENT_READ = "incident:read"
+    # Create and change incidents and link tickets to them (audited).
+    INCIDENT_MANAGE = "incident:manage"
 
 
 ROLE_PERMISSIONS: dict[OrgRole, frozenset[Permission]] = {
@@ -58,6 +62,8 @@ ROLE_PERMISSIONS: dict[OrgRole, frozenset[Permission]] = {
             Permission.KNOWLEDGE_READ,
             Permission.KNOWLEDGE_READ_ALL,
             Permission.KNOWLEDGE_MANAGE,
+            Permission.INCIDENT_READ,
+            Permission.INCIDENT_MANAGE,
         }
     ),
     OrgRole.EMPLOYEE: frozenset(

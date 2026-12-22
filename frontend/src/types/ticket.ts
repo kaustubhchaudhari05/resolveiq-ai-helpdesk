@@ -1,3 +1,4 @@
+import type { IncidentStatus } from "./incident.ts";
 import type { OrgRole } from "./me.ts";
 
 export const TICKET_STATUSES = [
@@ -43,6 +44,7 @@ export const TICKET_ACTIONS = [
   "ticket.status_changed",
   "ticket.ai_suggestion_applied",
   "ticket.sla_breached",
+  "ticket.incident_changed",
 ] as const;
 export type TicketAction = (typeof TICKET_ACTIONS)[number];
 
@@ -87,6 +89,14 @@ export interface TicketSummary {
   resolvedAt: string | null;
   closedAt: string | null;
   sla: TicketSla;
+  /** The incident the ticket is part of (requesters see only this note). */
+  incident: TicketIncidentRef | null;
+}
+
+export interface TicketIncidentRef {
+  number: number;
+  title: string;
+  status: IncidentStatus;
 }
 
 /** GET /tickets/{number}. */

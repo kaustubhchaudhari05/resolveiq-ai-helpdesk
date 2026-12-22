@@ -91,6 +91,14 @@ export function describeEvent(event: TicketEvent, nameOf: NameLookup): string[] 
     }
     case "ticket.ai_suggestion_applied":
       return ["applied AI suggestions", ...fieldPhrases(changes, "set")];
+    case "ticket.incident_changed": {
+      const incident = asChange(changes.incidentNumber);
+      const name = (value: unknown) => (typeof value === "number" ? `INC-${String(value)}` : null);
+      const to = name(incident?.to);
+      if (to) return [`linked the ticket to incident ${to}`];
+      const from = name(incident?.from);
+      return [from ? `removed the ticket from incident ${from}` : "changed the incident"];
+    }
     case "ticket.sla_breached":
       return changes.deadline === "response"
         ? ["recorded a missed first-response deadline"]

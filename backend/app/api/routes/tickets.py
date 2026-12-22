@@ -17,6 +17,7 @@ from app.core.errors import AppError
 from app.core.permissions import Permission
 from app.modules.ai import service as ai_service
 from app.modules.audit.models import AuditAction, AuditEvent
+from app.modules.incidents.enums import IncidentStatus
 from app.modules.realtime import domain as realtime
 from app.modules.tickets import service
 from app.modules.tickets.enums import TicketCategory, TicketPriority, TicketStatus
@@ -126,6 +127,14 @@ class TicketSlaOut(ApiModel):
         )
 
 
+class TicketIncidentOut(ApiModel):
+    """The incident a ticket is part of; also shown to the requester."""
+
+    number: int
+    title: str
+    status: IncidentStatus
+
+
 class TicketSummaryOut(ApiModel):
     id: uuid.UUID
     number: int
@@ -141,6 +150,7 @@ class TicketSummaryOut(ApiModel):
     resolved_at: datetime | None
     closed_at: datetime | None
     sla: TicketSlaOut
+    incident: TicketIncidentOut | None
 
     @classmethod
     def of(cls, view: service.TicketView) -> "TicketSummaryOut":
@@ -160,6 +170,13 @@ class TicketSummaryOut(ApiModel):
             resolved_at=t.resolved_at,
             closed_at=t.closed_at,
             sla=TicketSlaOut.of(t),
+            incident=None
+            if view.incident is None
+            else TicketIncidentOut(
+                number=view.incident.number,
+                title=view.incident.title,
+                status=view.incident.status,
+            ),
         )
 
 

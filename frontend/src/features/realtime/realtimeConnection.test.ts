@@ -233,6 +233,11 @@ describe("helpers", () => {
         '{"type":"knowledge_document.changed","documentId":"d","indexStatus":null}',
       ),
     ).toEqual({ type: "knowledge_document.changed", documentId: "d", indexStatus: null });
+    expect(parseServerMessage('{"type":"incident.changed","incidentNumber":3}')).toEqual({
+      type: "incident.changed",
+      incidentNumber: 3,
+    });
+    expect(parseServerMessage('{"type":"incident.changed","incidentNumber":"3"}')).toBeNull();
     expect(parseServerMessage('{"type":"resync"}')).toBeNull();
     expect(parseServerMessage('{"type":"ticket.commented","ticketNumber":1}')).toBeNull();
     expect(parseServerMessage("[1]")).toBeNull();

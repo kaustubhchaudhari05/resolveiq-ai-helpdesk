@@ -10,6 +10,7 @@ import { useOrganizations } from "./organizationContext.ts";
 export function pathAfterSwitch(pathname: string): string | null {
   if (pathname.startsWith("/tickets")) return "/tickets";
   if (pathname.startsWith("/knowledge")) return "/knowledge";
+  if (pathname.startsWith("/incidents")) return "/incidents";
   return null;
 }
 

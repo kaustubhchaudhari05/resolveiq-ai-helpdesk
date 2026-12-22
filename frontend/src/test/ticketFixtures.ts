@@ -48,6 +48,7 @@ export function makeTicket(overrides: Partial<Ticket> = {}): Ticket {
     resolvedAt: null,
     closedAt: null,
     sla: makeSla(),
+    incident: null,
     availableTransitions: ["IN_PROGRESS", "WAITING_FOR_EMPLOYEE", "RESOLVED", "CLOSED"],
     ...overrides,
   };

@@ -16,6 +16,7 @@ from app.api.routes import (
     ai,
     audit,
     health,
+    incidents,
     knowledge,
     me,
     notifications,
@@ -129,6 +130,7 @@ def create_app(
     app.include_router(me.router, prefix=API_PREFIX)
     app.include_router(organizations.router, prefix=API_PREFIX)
     app.include_router(tickets.router, prefix=API_PREFIX)
+    app.include_router(incidents.router, prefix=API_PREFIX)
     app.include_router(audit.router, prefix=API_PREFIX)
     app.include_router(ai.router, prefix=API_PREFIX)
     app.include_router(knowledge.router, prefix=API_PREFIX)

@@ -7,6 +7,7 @@ import {
   isPageOf,
   isRecord,
 } from "../lib/api/validate.ts";
+import { INCIDENT_STATUSES } from "../types/incident.ts";
 import {
   TICKET_ACTIONS,
   TICKET_CATEGORIES,
@@ -19,6 +20,7 @@ import {
   type TicketComment,
   type TicketEvent,
   type TicketListQuery,
+  type TicketIncidentRef,
   type TicketSla,
   type TicketSummary,
   type UserRef,
@@ -30,6 +32,15 @@ export function isUserRef(value: unknown): value is UserRef {
     typeof value.id === "string" &&
     isNullableString(value.username) &&
     isNullableString(value.email)
+  );
+}
+
+function isIncidentRef(value: unknown): value is TicketIncidentRef {
+  return (
+    isRecord(value) &&
+    typeof value.number === "number" &&
+    typeof value.title === "string" &&
+    isOneOf(INCIDENT_STATUSES, value.status)
   );
 }
 
@@ -45,7 +56,7 @@ function isTicketSla(value: unknown): value is TicketSla {
   );
 }
 
-function isTicketSummary(value: unknown): value is TicketSummary {
+export function isTicketSummary(value: unknown): value is TicketSummary {
   return (
     isRecord(value) &&
     typeof value.id === "string" &&
@@ -61,7 +72,8 @@ function isTicketSummary(value: unknown): value is TicketSummary {
     typeof value.updatedAt === "string" &&
     isNullableString(value.resolvedAt) &&
     isNullableString(value.closedAt) &&
-    isTicketSla(value.sla)
+    isTicketSla(value.sla) &&
+    (value.incident === null || isIncidentRef(value.incident))
   );
 }
 

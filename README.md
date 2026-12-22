@@ -193,6 +193,13 @@ Never edit a migration that has been applied; add a new one.
 - Tickets carry `sla` deadlines (first response and resolution, by priority);
   `GET /api/v1/tickets` accepts `sla=breached|due_soon` and sorts by
   `resolutionDueAt`. See [docs/security.md](docs/security.md#11-sla-deadlines).
+- Incidents (staff): `POST`/`GET /api/v1/incidents`, `GET`/`PATCH
+  /api/v1/incidents/{number}` (`resolveLinkedTickets` with status RESOLVED also
+  resolves the open linked tickets), `GET`/`POST /api/v1/incidents/{number}/tickets`,
+  `DELETE /api/v1/incidents/{number}/tickets/{ticketNumber}`, `GET
+  /api/v1/incidents/{number}/suggested-tickets`. Tickets carry `incident`
+  (`{number, title, status}` or null). See
+  [docs/security.md](docs/security.md#12-incidents).
 - Notifications: `GET /api/v1/notifications` (`page`, `pageSize`, `unread`;
   returns `unreadCount`), `POST /api/v1/notifications/{id}/read`, `POST
   /api/v1/notifications/read-all`; the caller's own, in the selected
@@ -255,6 +262,9 @@ Pages (React Router, real URLs, so reload, back and links work):
 | `/tickets` | Ticket list; filters, sort and page are kept in the URL (`?status=OPEN&page=2`) |
 | `/tickets/new` | Create a ticket |
 | `/tickets/:number` | Ticket detail: status buttons, AI suggestions and resolution steps (staff), staff fields, comments, history |
+| `/incidents` | Incidents (staff): open ones by default, `?view=all` or a status |
+| `/incidents/new` | Create an incident (staff) |
+| `/incidents/:number` | Incident detail (staff): edit, status, resolve with linked tickets, link tickets by number or from suggestions |
 | `/knowledge` | Knowledge documents (employees: shared with everyone only); staff upload here; `?page=2` |
 | `/knowledge/:documentId` | Document details and extracted text; staff edit title/visibility, re-index, delete |
 | `/ask` | Ask the knowledge base; the answer is marked AI-generated and lists its sources |
@@ -263,8 +273,8 @@ Pages (React Router, real URLs, so reload, back and links work):
   rules live only in the backend.
 - Controls are shown or hidden by role (staff = `ORG_ADMIN`/`SUPPORT_AGENT`)
   for convenience only; the backend enforces every permission.
-- Switching organization on a ticket or knowledge page goes back to
-  `/tickets` or `/knowledge`: ticket numbers and document ids belong to one
+- Switching organization on a ticket, incident or knowledge page goes back to
+  the list: ticket and incident numbers and document ids belong to one
   organization.
 - Pages update live: ticket list and detail, comments, AI suggestions and the
   knowledge pages reload when something changes elsewhere (WebSocket
@@ -281,6 +291,8 @@ Pages (React Router, real URLs, so reload, back and links work):
 - Tickets show their SLA deadlines; the list marks overdue and due-soon tickets
   and can filter and sort by them. Deadlines are marked as missed only while
   the worker and beat run.
+- A ticket that is part of an incident shows it: staff get a link to the
+  incident, the requester only "Part of a known issue: <title> (status)".
 - After a fresh sign-in you land on `/`; a reload keeps the current page.
 
 Try it: start Keycloak, the backend on 8001 and `npm run dev`, open

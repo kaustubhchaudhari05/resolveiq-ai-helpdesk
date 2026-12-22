@@ -20,6 +20,8 @@ EXPECTED = {
         Permission.KNOWLEDGE_READ,
         Permission.KNOWLEDGE_READ_ALL,
         Permission.KNOWLEDGE_MANAGE,
+        Permission.INCIDENT_READ,
+        Permission.INCIDENT_MANAGE,
     },
     OrgRole.SUPPORT_AGENT: {
         Permission.ORGANIZATION_READ,
@@ -34,6 +36,8 @@ EXPECTED = {
         Permission.KNOWLEDGE_READ,
         Permission.KNOWLEDGE_READ_ALL,
         Permission.KNOWLEDGE_MANAGE,
+        Permission.INCIDENT_READ,
+        Permission.INCIDENT_MANAGE,
     },
     OrgRole.EMPLOYEE: {
         Permission.ORGANIZATION_READ,

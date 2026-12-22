@@ -5,6 +5,9 @@ import { AppHeader } from "../components/AppHeader.tsx";
 import { AuthProvider } from "../features/auth/AuthProvider.tsx";
 import { useAuth } from "../features/auth/authContext.ts";
 import type { AuthClient } from "../features/auth/authClient.ts";
+import { IncidentCreatePage } from "../features/incidents/IncidentCreatePage.tsx";
+import { IncidentDetailPage } from "../features/incidents/IncidentDetailPage.tsx";
+import { IncidentListPage } from "../features/incidents/IncidentListPage.tsx";
 import { AskPage } from "../features/knowledge/AskPage.tsx";
 import { KnowledgeDocumentPage } from "../features/knowledge/KnowledgeDocumentPage.tsx";
 import { KnowledgeListPage } from "../features/knowledge/KnowledgeListPage.tsx";
@@ -16,6 +19,7 @@ import { RealtimeProvider } from "../features/realtime/RealtimeProvider.tsx";
 import { TicketCreatePage } from "../features/tickets/TicketCreatePage.tsx";
 import { TicketDetailPage } from "../features/tickets/TicketDetailPage.tsx";
 import { TicketListPage } from "../features/tickets/TicketListPage.tsx";
+import { useWorkspace } from "../features/tickets/workspace.ts";
 
 function HomePage() {
   return (
@@ -33,6 +37,21 @@ function HomePage() {
         </Link>
       </p>
     </>
+  );
+}
+
+/** Incident pages are for staff (incident:read); the API enforces it too. */
+function StaffOnly({ children }: { children: ReactNode }) {
+  const { isStaff } = useWorkspace();
+  if (isStaff) return children;
+  return (
+    <section aria-labelledby="staff-only-title">
+      <h2 id="staff-only-title">Not available</h2>
+      <p>Incidents are managed by the support team.</p>
+      <p>
+        <Link to="/tickets">Go to your tickets</Link>
+      </p>
+    </section>
   );
 }
 
@@ -73,6 +92,30 @@ function AppRoutes() {
               <Route path="/tickets" element={<TicketListPage />} />
               <Route path="/tickets/new" element={<TicketCreatePage />} />
               <Route path="/tickets/:number" element={<TicketDetailPage />} />
+              <Route
+                path="/incidents"
+                element={
+                  <StaffOnly>
+                    <IncidentListPage />
+                  </StaffOnly>
+                }
+              />
+              <Route
+                path="/incidents/new"
+                element={
+                  <StaffOnly>
+                    <IncidentCreatePage />
+                  </StaffOnly>
+                }
+              />
+              <Route
+                path="/incidents/:number"
+                element={
+                  <StaffOnly>
+                    <IncidentDetailPage />
+                  </StaffOnly>
+                }
+              />
               <Route path="/knowledge" element={<KnowledgeListPage />} />
               <Route path="/knowledge/:documentId" element={<KnowledgeDocumentPage />} />
               <Route path="/ask" element={<AskPage />} />

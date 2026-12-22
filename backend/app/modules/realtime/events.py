@@ -21,6 +21,8 @@ class EventType(StrEnum):
     MEMBERSHIP_CHANGED = "membership.changed"
     # A notification for one user (the header bell reloads).
     NOTIFICATION_CREATED = "notification.created"
+    # An incident or its ticket list changed (staff only).
+    INCIDENT_CHANGED = "incident.changed"
 
 
 @dataclass(frozen=True)
@@ -153,4 +155,13 @@ def notification_created(
         organization_id,
         Audience(user_ids=frozenset({user_id})),
         {"notificationId": str(notification_id)},
+    )
+
+
+def incident_changed(organization_id: uuid.UUID, number: int) -> Event:
+    return Event(
+        EventType.INCIDENT_CHANGED,
+        organization_id,
+        Audience(staff=True),
+        {"incidentNumber": number},
     )

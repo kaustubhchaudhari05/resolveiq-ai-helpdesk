@@ -11,6 +11,9 @@ import { FakeAuthClient, session } from "../test/fakeAuthClient.ts";
 import type { Me } from "../types/me.ts";
 import { App } from "./App.tsx";
 
+vi.mock("../services/incidentService.ts", () => ({
+  listIncidents: vi.fn(() => Promise.resolve({ items: [], total: 0, page: 1, pageSize: 20 })),
+}));
 vi.mock("../services/healthService.ts", () => ({
   getHealth: vi.fn(() => Promise.resolve({ status: "ok", checks: { database: "ok" } })),
 }));
@@ -235,8 +238,27 @@ describe("App", () => {
     expect(pathAfterSwitch("/tickets?page=2")).toBe("/tickets");
     expect(pathAfterSwitch("/knowledge/dddddddd-0000-0000-0000-000000000001")).toBe("/knowledge");
     expect(pathAfterSwitch("/knowledge")).toBe("/knowledge");
+    expect(pathAfterSwitch("/incidents/3")).toBe("/incidents");
     expect(pathAfterSwitch("/ask")).toBeNull();
     expect(pathAfterSwitch("/")).toBeNull();
+  });
+
+  it("offers incidents to staff only", async () => {
+    window.localStorage.setItem(SELECTED_ORGANIZATION_KEY, GLOBEX);
+    window.history.replaceState(null, "", "/incidents");
+    vi.mocked(getMe).mockResolvedValue(me(TWO_ORGS));
+    const user = userEvent.setup();
+    render(<App authClient={signedInClient()} />);
+
+    // Globex: employee.
+    expect(await screen.findByRole("heading", { name: "Not available" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).queryByRole("link", { name: "Incidents" })).not.toBeInTheDocument();
+
+    // Acme: admin.
+    await user.selectOptions(screen.getByLabelText("Organization"), "Acme");
+    expect(await screen.findByRole("link", { name: "Incidents" })).toBeInTheDocument();
+    expect(await screen.findByText("No open incidents.")).toBeInTheDocument();
   });
 
   it("shows a not-found page for unknown paths", async () => {

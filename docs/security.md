@@ -80,6 +80,8 @@ never role names. The mapping is in `backend/app/core/permissions.py`.
 | `knowledge:read` | ✓ | ✓ | ✓ |
 | `knowledge:read_all` | ✓ | ✓ | |
 | `knowledge:manage` | ✓ | ✓ | |
+| `incident:read` | ✓ | ✓ | |
+| `incident:manage` | ✓ | ✓ | |
 
 A missing permission returns `403 FORBIDDEN`. Creating an organization is a
 platform action that requires `SUPER_ADMIN`.
@@ -332,7 +334,40 @@ failed change leaves no event.
 - Migration 0010 back-fills deadlines for existing tickets and marks those
   already past due without notifying anyone.
 
-## 12. Tests
+## 12. Incidents
+
+- Incidents group tickets affected by one service disruption. They are
+  tenant-owned (`organization_id`, numbers per organization, `INC-n`) and
+  every query is scoped to the caller's organization; another organization's
+  incident or ticket number is simply not found (404).
+- Only staff (`incident:read`, `incident:manage`) see and change incidents. An
+  incident owner must be staff in the same organization (422 `INVALID_OWNER`).
+  Requesters only see, on their own ticket, the incident's number, title and
+  status; never its description, owner or other tickets.
+- A ticket belongs to at most one incident. `tickets.incident_id` has a
+  composite foreign key (`incident_id`, `organization_id`) to the incident, so
+  the database rejects a link across organizations. Linking takes at most 50
+  ticket numbers and is all or nothing: an unknown number (404
+  `TICKET_NOT_FOUND`) or a ticket in another incident (409
+  `TICKET_IN_OTHER_INCIDENT`) links none of them.
+- Resolving an incident never resolves tickets on its own. With
+  `resolveLinkedTickets: true` (only allowed together with status RESOLVED)
+  each open linked ticket is resolved through the normal ticket update: the
+  same workflow rules, row lock, audit events (`ticket.status_changed`),
+  notifications to requesters and realtime events as a manual change. If any
+  ticket cannot be resolved, nothing is changed.
+- Audit: `incident.created`, `incident.updated`, `incident.status_changed` and,
+  in the ticket's history, `ticket.incident_changed` (`{incidentNumber: {from,
+  to}}`). Description text is recorded only as `{"changed": true}`.
+- Suggested tickets are chosen by fixed rules, not by AI: open, not linked,
+  same affected service (case and surrounding spaces ignored), created within
+  48 hours of the incident, at most 20.
+- Realtime: `incident.changed {incidentNumber}` goes to staff only; linking,
+  unlinking and bulk resolve also send `ticket.changed` (staff and requester).
+- There is no delete endpoint; incidents are removed only with their
+  organization.
+
+## 13. Tests
 
 `backend/tests/integration/test_organizations_api.py` covers:
 
@@ -345,6 +380,11 @@ failed change leaves no event.
 
 `test_users_and_memberships.py` covers the database constraints and the
 concurrent last-admin case.
+
+`backend/tests/integration/test_incidents_api.py` covers incident isolation
+between organizations, employee access (403), the owner rule, linking limits
+and the all-or-nothing rule, bulk resolve with its audit events and
+notifications, suggestions, realtime events and the migration downgrade.
 
 `backend/tests/test_ticket_workflow.py` checks every status pair for both actors,
 the assignee rule and the timestamps.

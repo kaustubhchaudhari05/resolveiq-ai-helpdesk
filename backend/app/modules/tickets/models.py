@@ -71,6 +71,14 @@ class Ticket(Base):
         Index(
             "ix_tickets_organization_id_resolution_due_at", "organization_id", "resolution_due_at"
         ),
+        # The incident must be in the ticket's organization. Incidents are never
+        # deleted on their own (only with their organization, like tickets).
+        ForeignKeyConstraint(
+            ["incident_id", "organization_id"],
+            ["incidents.id", "incidents.organization_id"],
+            name="fk_tickets_incident_id_incidents",
+        ),
+        Index("ix_tickets_organization_id_incident_id", "organization_id", "incident_id"),
     )
 
     id: Mapped[uuid.UUID] = uuid_primary_key()
@@ -108,6 +116,8 @@ class Ticket(Base):
     sla_paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     response_breached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolution_breached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The incident this ticket is part of (at most one).
+    incident_id: Mapped[uuid.UUID | None] = mapped_column()
 
 
 class TicketComment(Base):

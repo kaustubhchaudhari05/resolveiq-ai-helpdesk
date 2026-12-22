@@ -105,3 +105,18 @@ describe("missed SLA deadlines", () => {
     expect(actorLabel(makeEvent({ actor: SAM }), userLabel)).toBe("sam.agent");
   });
 });
+
+describe("incident links", () => {
+  it("describes linking and unlinking", () => {
+    const changed = (from: number | null, to: number | null) =>
+      describeEvent(
+        makeEvent({
+          action: "ticket.incident_changed",
+          changes: { incidentNumber: { from, to } },
+        }),
+        nameOf,
+      );
+    expect(changed(null, 3)).toEqual(["linked the ticket to incident INC-3"]);
+    expect(changed(3, null)).toEqual(["removed the ticket from incident INC-3"]);
+  });
+});
