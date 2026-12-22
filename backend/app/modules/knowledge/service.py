@@ -4,6 +4,7 @@ enforce the business rules, always inside one organization, and audit changes
 
 import uuid
 from collections.abc import Sequence
+from typing import NamedTuple
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,11 @@ from app.modules.knowledge.models import DocumentVisibility, KnowledgeDocument
 from app.modules.knowledge.repository import KnowledgeDocumentRepository
 
 ALL_VISIBILITIES = tuple(DocumentVisibility)
+
+
+class UpdatedDocument(NamedTuple):
+    document: KnowledgeDocument
+    previous_visibility: DocumentVisibility
 
 
 def _not_found() -> NotFoundError:
@@ -130,13 +136,14 @@ async def update_document(
     *,
     title: str | None = None,
     visibility: DocumentVisibility | None = None,
-) -> KnowledgeDocument:
+) -> UpdatedDocument:
     """Change the title and/or visibility; audited only if something changed."""
     document = await KnowledgeDocumentRepository(session).get(
         organization_id, document_id, ALL_VISIBILITIES, for_update=True
     )
     if document is None:
         raise _not_found()
+    previous_visibility = document.visibility
     changes: dict[str, object] = {}
     if title is not None and title != document.title:
         changes["title"] = change(document.title, title)
@@ -148,7 +155,7 @@ async def update_document(
         _record(session, audit, document, AuditAction.KNOWLEDGE_DOCUMENT_UPDATED, changes)
         await session.flush()
         await session.refresh(document)
-    return document
+    return UpdatedDocument(document, previous_visibility)
 
 
 async def delete_document(
@@ -156,7 +163,9 @@ async def delete_document(
     audit: AuditContext,
     organization_id: uuid.UUID,
     document_id: uuid.UUID,
-) -> None:
+) -> KnowledgeDocument:
+    """Delete the document (chunks cascade); returns the deleted object, whose
+    loaded attributes stay readable until the transaction ends."""
     document = await KnowledgeDocumentRepository(session).get(
         organization_id, document_id, ALL_VISIBILITIES, for_update=True
     )
@@ -176,3 +185,4 @@ async def delete_document(
     )
     await session.delete(document)
     await session.flush()
+    return document

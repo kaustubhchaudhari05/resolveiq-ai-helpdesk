@@ -6,13 +6,17 @@ and its own database engine, because an engine is bound to one event loop.
 """
 
 import asyncio
+import logging
 import uuid
+from collections.abc import Awaitable, Callable
 
 from celery import Celery
 from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.infrastructure.database import Database
+from app.infrastructure.events import RedisEventBus
 from app.infrastructure.llm import (
     EmbeddingClient,
     LlmClient,
@@ -28,6 +32,11 @@ from app.infrastructure.tasks.celery_app import (
 from app.modules.ai.analysis import OPERATION, fake_answer
 from app.modules.ai.service import run_analysis
 from app.modules.knowledge.indexing import run_indexing
+from app.modules.realtime import domain
+from app.modules.realtime.bus import EventBus
+from app.modules.realtime.events import Event
+
+logger = logging.getLogger(__name__)
 
 # Infrastructure failures before the job changed anything; the LLM call has its
 # own retries and its failures are stored on the analysis (or document) instead.
@@ -42,36 +51,86 @@ def create_llm(settings: Settings) -> LlmClient:
     return llm
 
 
+EventBusFactory = Callable[[], EventBus]
+
+
+def redis_event_bus(settings: Settings) -> EventBusFactory:
+    return lambda: RedisEventBus(settings.redis_url.get_secret_value())
+
+
+async def publish_state(
+    new_bus: EventBusFactory,
+    database: Database,
+    build: Callable[[AsyncSession], Awaitable[Event | None]],
+) -> None:
+    """Tell open pages about the job's outcome (best effort: a failure here
+    never fails or retries the job; pages also reload when they reconnect)."""
+    try:
+        async with database.session() as session:
+            event = await build(session)
+    except Exception as error:
+        logger.warning("realtime event not built", extra={"errorType": type(error).__name__})
+        return
+    if event is None:
+        return
+    bus = new_bus()
+    try:
+        await bus.publish(event)
+    finally:
+        await bus.close()
+
+
 async def analyze_ticket(
-    settings: Settings, analysis_id: uuid.UUID, request_id: str | None
+    settings: Settings,
+    analysis_id: uuid.UUID,
+    request_id: str | None,
+    new_bus: EventBusFactory | None = None,
 ) -> None:
     database = Database(settings.database_url.get_secret_value())
     llm = create_llm(settings)
     try:
         await run_analysis(database, llm, analysis_id, request_id=request_id)
+        await publish_state(
+            new_bus or redis_event_bus(settings),
+            database,
+            lambda session: domain.analysis_event(session, analysis_id),
+        )
     finally:
         await llm.aclose()
         await database.close()
 
 
-async def index_document(settings: Settings, job_id: uuid.UUID, request_id: str | None) -> None:
+async def index_document(
+    settings: Settings,
+    job_id: uuid.UUID,
+    request_id: str | None,
+    new_bus: EventBusFactory | None = None,
+) -> None:
     database = Database(settings.database_url.get_secret_value())
     embedder: EmbeddingClient = create_embedding_client(settings)
     try:
         await run_indexing(database, embedder, job_id, request_id=request_id)
+        await publish_state(
+            new_bus or redis_event_bus(settings),
+            database,
+            lambda session: domain.indexing_event(session, job_id),
+        )
     finally:
         await embedder.aclose()
         await database.close()
 
 
-def create_worker_app(settings: Settings) -> Celery:
+def create_worker_app(settings: Settings, *, new_bus: EventBusFactory | None = None) -> Celery:
+    """`new_bus` makes the per-job event bus (default: Redis from the settings)."""
     app = create_celery(settings.redis_url.get_secret_value())
 
     def analyze_ticket_job(analysis_id: str, request_id: str | None = None) -> None:
-        asyncio.run(analyze_ticket(settings, uuid.UUID(analysis_id), request_id))
+        asyncio.run(analyze_ticket(settings, uuid.UUID(analysis_id), request_id, new_bus))
 
     app.task(
         name=ANALYZE_TICKET_TASK,
+        # Not in Celery's process-wide registry: each worker app keeps its own job.
+        shared=False,
         autoretry_for=RETRY_ON,
         max_retries=MAX_JOB_RETRIES,
         retry_backoff=True,
@@ -79,10 +138,11 @@ def create_worker_app(settings: Settings) -> Celery:
     )(analyze_ticket_job)
 
     def index_document_job(job_id: str, request_id: str | None = None) -> None:
-        asyncio.run(index_document(settings, uuid.UUID(job_id), request_id))
+        asyncio.run(index_document(settings, uuid.UUID(job_id), request_id, new_bus))
 
     app.task(
         name=INDEX_DOCUMENT_TASK,
+        shared=False,
         autoretry_for=RETRY_ON,
         max_retries=MAX_JOB_RETRIES,
         retry_backoff=True,

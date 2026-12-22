@@ -6,6 +6,7 @@ import { FAST_POLL_MS, SLOW_POLL_MS } from "../../hooks/usePollWhile.ts";
 import { ApiError } from "../../lib/api/client.ts";
 import { getDocument, listDocuments, uploadDocument } from "../../services/knowledgeService.ts";
 import { DOC_ID, makeDocument, makeSummary, OTHER_DOC_ID } from "../../test/knowledgeFixtures.ts";
+import { fakeRealtime } from "../../test/fakeRealtime.ts";
 import { renderKnowledgeRoutes } from "../../test/renderKnowledgeRoutes.tsx";
 import { ORG_ID, pageOf } from "../../test/ticketFixtures.ts";
 
@@ -102,6 +103,30 @@ describe("KnowledgeListPage", () => {
     expect(listDocuments).toHaveBeenCalledTimes(3);
     await act(() => vi.advanceTimersByTimeAsync(SLOW_POLL_MS * 3));
     expect(listDocuments).toHaveBeenCalledTimes(3);
+  });
+
+  it("reloads on realtime events instead of polling while connected", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(listDocuments)
+      .mockResolvedValueOnce(pageOf([summary({ indexStatus: "PENDING" })]))
+      .mockResolvedValue(pageOf([summary()]));
+    const realtime = fakeRealtime("live");
+    renderKnowledgeRoutes("/knowledge", "SUPPORT_AGENT", realtime.value);
+
+    expect(await screen.findByText("Waiting to index")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(FAST_POLL_MS * 3));
+    expect(listDocuments).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      realtime.emit({
+        type: "knowledge_document.changed",
+        documentId: DOC_ID,
+        indexStatus: "READY",
+      });
+    });
+
+    expect(await screen.findByText("Searchable")).toBeInTheDocument();
+    expect(listDocuments).toHaveBeenCalledTimes(2);
   });
 });
 

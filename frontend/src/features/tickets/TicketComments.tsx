@@ -11,6 +11,7 @@ import { TEXT_MAX_LENGTH, type Ticket } from "../../types/ticket.ts";
 import { formatDateTime, userLabel } from "./labels.ts";
 import { checkText } from "./ticketForm.ts";
 import { useWorkspace } from "./workspace.ts";
+import { useRealtimeEvent } from "../realtime/realtimeContext.ts";
 
 /** At most this many pages of 100 comments are shown. */
 const MAX_COMMENT_PAGES = 10;
@@ -101,6 +102,9 @@ export function TicketComments({
       MAX_COMMENT_PAGES,
     ),
   );
+  useRealtimeEvent(["ticket.commented"], (event) => {
+    if (event.type === "resync" || event.ticketNumber === ticket.number) comments.reload();
+  });
   const { state } = comments;
 
   return (

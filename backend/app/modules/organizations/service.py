@@ -181,7 +181,8 @@ async def change_member_role(
 
 async def remove_member(
     session: AsyncSession, audit: AuditContext, organization_id: uuid.UUID, membership_id: uuid.UUID
-) -> None:
+) -> uuid.UUID:
+    """Remove the membership; returns the removed user's id."""
     membership = await _membership_or_404(session, organization_id, membership_id)
     await _ensure_not_last_admin(session, organization_id, membership)
     _record_membership(
@@ -189,3 +190,4 @@ async def remove_member(
     )
     await session.delete(membership)
     await session.flush()
+    return membership.user_id

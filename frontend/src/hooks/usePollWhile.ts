@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { useRealtimeLive } from "../features/realtime/realtimeContext.ts";
 import type { ApiQuery } from "./useApiQuery.ts";
 
 export const FAST_POLL_MS = 3_000;
@@ -17,10 +18,13 @@ export function pollDelay(elapsedMs: number): number {
  * restarts the fast phase.
  * Polling stops when the key becomes null, when a reload fails (the query is
  * then in its error state, so no key), or when the component unmounts.
+ * While the realtime socket is live the page reloads on events instead, so
+ * polling pauses (the fallback for a lost connection).
  */
-export function usePollWhile<T>(query: ApiQuery<T>, activeKey: string | null): void {
+export function usePollWhile<T>(query: ApiQuery<T>, key: string | null): void {
   const { state, refreshing, reload } = query;
   const since = useRef<{ key: string; at: number } | null>(null);
+  const activeKey = useRealtimeLive() ? null : key;
 
   useEffect(() => {
     if (activeKey === null) {

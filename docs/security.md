@@ -244,7 +244,46 @@ failed change leaves no event.
   `<ticket>` content, every returned step must cite a retrieved chunk, and the
   ticket is never changed by it.
 
-## 9. Tests
+## 9. Realtime updates (WebSocket)
+
+`GET /api/v1/ws` pushes "something changed" notices so open pages reload.
+
+- **Authentication.** The access token travels in the first message
+  (`{"type": "auth", "token", "organizationId"}`, within 5 s, at most 16 KB),
+  never in the URL, so it does not end up in proxy or server logs. It is
+  validated exactly like a REST token, and the organization membership is
+  checked like the `X-Organization-Id` header. After a token refresh the
+  browser sends the new token on the same socket; it must belong to the same
+  user and organization. The socket closes when the token expires without a
+  replacement (4401).
+- **Origin.** A browser's `Origin` must be one of `CORS_ORIGINS` (cross-site
+  WebSocket hijacking); the handshake is refused otherwise. Clients without an
+  `Origin` still need a valid token.
+- **Events carry ids only** (ticket number, document id, status). Pages reload
+  the data over REST, so every permission rule stays in the REST endpoints.
+  Even so, each event goes only to users allowed to see the resource, inside
+  one organization:
+
+  | Event | Who receives it |
+  |---|---|
+  | `ticket.changed` | staff, the requester |
+  | `ticket.commented` | staff; the requester only for public comments |
+  | `ai_analysis.changed` | staff |
+  | `knowledge_document.changed` | staff; everyone when the document is, or was until this change, visible to everyone |
+  | `membership.changed` | the affected user (their sockets re-read the role; a removed member is disconnected with 4403) |
+
+- **Limits.** 5 sockets per user per API process (1013 beyond), 100 queued
+  messages per socket (a slow client is disconnected and reconnects), a ping
+  every 25 s. Malformed messages close the socket (1008).
+- **Transport.** Events are published to Redis (`resolveiq:events:<orgId>`)
+  after the change is committed, by the API and by the worker; each API process
+  subscribes and filters per connection. Delivery is best effort: clients
+  reload everything after reconnecting, and keep polling running work while
+  disconnected.
+- **Logging.** Connections log organization, user, close code and reason;
+  tokens and message contents are never logged.
+
+## 10. Tests
 
 `backend/tests/integration/test_organizations_api.py` covers:
 

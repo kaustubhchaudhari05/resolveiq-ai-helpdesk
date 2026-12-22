@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,7 @@ import {
   listComments,
   updateTicket,
 } from "../../services/ticketService.ts";
+import { fakeRealtime } from "../../test/fakeRealtime.ts";
 import { renderTicketRoutes } from "../../test/renderTicketRoutes.tsx";
 import {
   makeComment,
@@ -319,5 +320,51 @@ describe("TicketDetailPage", () => {
     await user.click(await screen.findByRole("button", { name: "Retry" }));
 
     expect(await findTitle()).toBeInTheDocument();
+  });
+});
+
+describe("TicketDetailPage realtime", () => {
+  it("reloads the ticket and comments when they change elsewhere", async () => {
+    const realtime = fakeRealtime();
+    renderTicketRoutes("/tickets/42", "SUPPORT_AGENT", realtime.value);
+    await findTitle();
+    await waitFor(() => {
+      expect(listComments).toHaveBeenCalledTimes(1);
+    });
+    vi.mocked(getTicket).mockResolvedValue(makeTicket({ title: "VPN drops every hour (again)" }));
+
+    act(() => {
+      // Another ticket's events are ignored.
+      realtime.emit({ type: "ticket.changed", ticketNumber: 7, updatedAt: "x" });
+      realtime.emit({ type: "ticket.commented", ticketNumber: 7, isInternal: false });
+    });
+    expect(getTicket).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      realtime.emit({ type: "ticket.changed", ticketNumber: 42, updatedAt: "x" });
+      realtime.emit({ type: "ticket.commented", ticketNumber: 42, isInternal: false });
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /VPN drops every hour \(again\)/ }),
+    ).toBeInTheDocument();
+    expect(getTicket).toHaveBeenCalledTimes(2);
+    await waitFor(() => {
+      expect(listComments).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("reloads everything after a reconnect", async () => {
+    const realtime = fakeRealtime();
+    renderTicketRoutes("/tickets/42", "SUPPORT_AGENT", realtime.value);
+    await findTitle();
+
+    act(() => {
+      realtime.emit({ type: "resync" });
+    });
+
+    await waitFor(() => {
+      expect(getTicket).toHaveBeenCalledTimes(2);
+    });
   });
 });

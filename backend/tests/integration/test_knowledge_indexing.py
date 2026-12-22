@@ -21,6 +21,8 @@ from app.infrastructure.tasks.celery_app import INDEX_DOCUMENT_TASK
 from app.jobs import create_worker_app
 from app.modules.knowledge.indexing import run_indexing
 from app.modules.knowledge.models import IndexStatus, KnowledgeChunk
+from app.modules.realtime.bus import InMemoryEventBus
+from app.modules.realtime.events import EventType
 from tests.conftest import make_settings
 from tests.integration.ai_helpers import run, sql
 from tests.integration.api_helpers import Api, error_code
@@ -265,13 +267,20 @@ def test_job_logs_metadata_but_never_text(
 
 def test_celery_task_runs_the_job(api: Api, migrated_database_url: str) -> None:
     created = upload(api)
-    worker = create_worker_app(make_settings(database_url=migrated_database_url))
+    bus = InMemoryEventBus()
+    worker = create_worker_app(
+        make_settings(database_url=migrated_database_url), new_bus=lambda: bus
+    )
 
     worker.tasks[INDEX_DOCUMENT_TASK].apply(args=[str(last_job(api))]).get()
 
     body = document(api, created["id"])
     assert body["indexStatus"] == "READY"
     assert body["chunkCount"] > 0
+
+    [event] = bus.published
+    assert event.type is EventType.KNOWLEDGE_DOCUMENT_CHANGED
+    assert event.payload == {"documentId": created["id"], "indexStatus": "READY"}
 
 
 # --- reindex endpoint ----------------------------------------------------------------
@@ -303,6 +312,9 @@ def test_stale_job_is_replaced(api: Api, migrated_database_url: str) -> None:
     # The replaced job finds nothing to do; the new one runs.
     assert index(migrated_database_url, FakeEmbeddingClient(), old_job) is None
     assert index(migrated_database_url, FakeEmbeddingClient(), new_job) is IndexStatus.READY
+    event = api.events.published[-1]
+    assert event.type is EventType.KNOWLEDGE_DOCUMENT_CHANGED
+    assert event.payload == {"documentId": created["id"], "indexStatus": "PENDING"}
 
 
 def test_failed_document_can_be_reindexed(api: Api, migrated_database_url: str) -> None:

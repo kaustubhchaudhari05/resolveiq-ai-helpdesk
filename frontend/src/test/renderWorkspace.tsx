@@ -7,6 +7,10 @@ import {
   OrganizationContext,
   type OrganizationContextValue,
 } from "../features/organizations/organizationContext.ts";
+import {
+  RealtimeContext,
+  type RealtimeContextValue,
+} from "../features/realtime/realtimeContext.ts";
 import type { OrgRole } from "../types/me.ts";
 import { EMMA_ID, ME_ID, ORG_ID } from "./ticketFixtures.ts";
 
@@ -19,8 +23,14 @@ function LocationProbe() {
 /**
  * Renders `routes` at `path` for a signed-in user with `role` in one
  * organization. EMPLOYEE users are Emma (the fixtures' requester); staff are Alice.
+ * Without `realtime` there is no socket (pages poll, as when disconnected).
  */
-export function renderInWorkspace(path: string, role: OrgRole, routes: ReactNode) {
+export function renderInWorkspace(
+  path: string,
+  role: OrgRole,
+  routes: ReactNode,
+  realtime: RealtimeContextValue | null = null,
+) {
   const userId = role === "EMPLOYEE" ? EMMA_ID : ME_ID;
   const membership = {
     organizationId: ORG_ID,
@@ -45,10 +55,12 @@ export function renderInWorkspace(path: string, role: OrgRole, routes: ReactNode
   };
   return render(
     <OrganizationContext value={value}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>{routes}</Routes>
-        <LocationProbe />
-      </MemoryRouter>
+      <RealtimeContext value={realtime}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>{routes}</Routes>
+          <LocationProbe />
+        </MemoryRouter>
+      </RealtimeContext>
     </OrganizationContext>,
   );
 }

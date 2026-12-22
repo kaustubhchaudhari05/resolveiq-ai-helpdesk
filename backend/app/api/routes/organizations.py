@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import ConfigDict, Field, field_validator
 
 from app.api.dependencies.database import DbSession
+from app.api.dependencies.realtime import EventsDep
 from app.api.dependencies.tenancy import TenantContext, require
 from app.api.dependencies.users import CurrentUser
 from app.api.schemas import ApiModel
@@ -25,6 +26,7 @@ from app.modules.organizations.repository import (
     MembershipRepository,
     OrganizationRepository,
 )
+from app.modules.realtime import events as realtime
 
 router = APIRouter(tags=["organizations"])
 
@@ -162,10 +164,12 @@ async def add_member(
     body: AddMemberRequest,
     tenant: Annotated[TenantContext, Depends(require(Permission.MEMBERSHIP_MANAGE))],
     session: DbSession,
+    events: EventsDep,
 ) -> MemberOut:
     member = await service.add_member(
         session, tenant.audit, tenant.organization_id, email=body.email, role=body.role
     )
+    events.publish(realtime.membership_changed(tenant.organization_id, member.user_id))
     return MemberOut.of(member)
 
 
@@ -175,10 +179,13 @@ async def update_member(
     body: UpdateMemberRequest,
     tenant: Annotated[TenantContext, Depends(require(Permission.MEMBERSHIP_MANAGE))],
     session: DbSession,
+    events: EventsDep,
 ) -> MemberOut:
     member = await service.change_member_role(
         session, tenant.audit, tenant.organization_id, membership_id, body.role
     )
+    # The user's open sockets re-read their role (staff events start or stop).
+    events.publish(realtime.membership_changed(tenant.organization_id, member.user_id))
     return MemberOut.of(member)
 
 
@@ -187,6 +194,11 @@ async def remove_member(
     membership_id: uuid.UUID,
     tenant: Annotated[TenantContext, Depends(require(Permission.MEMBERSHIP_MANAGE))],
     session: DbSession,
+    events: EventsDep,
 ) -> Response:
-    await service.remove_member(session, tenant.audit, tenant.organization_id, membership_id)
+    user_id = await service.remove_member(
+        session, tenant.audit, tenant.organization_id, membership_id
+    )
+    # Closes the removed user's sockets for this organization (4403).
+    events.publish(realtime.membership_changed(tenant.organization_id, user_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

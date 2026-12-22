@@ -5,6 +5,7 @@ checked by the application, never inferred from the token alone.
 """
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import jwt
@@ -48,6 +49,8 @@ class Principal:
     username: str | None
     email: str | None
     realm_roles: frozenset[str]
+    # From `exp`; used to end long-lived connections (WebSockets) on time.
+    expires_at: datetime | None = None
 
     @property
     def is_super_admin(self) -> bool:
@@ -151,4 +154,12 @@ class TokenValidator:
             username=_optional_str(claims, "preferred_username"),
             email=_optional_str(claims, "email"),
             realm_roles=_realm_roles(claims),
+            expires_at=_expiry(claims),
         )
+
+
+def _expiry(claims: dict[str, Any]) -> datetime | None:
+    value = claims.get("exp")
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return datetime.fromtimestamp(value, UTC)
+    return None

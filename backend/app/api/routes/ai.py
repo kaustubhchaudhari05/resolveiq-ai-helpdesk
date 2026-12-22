@@ -14,6 +14,7 @@ from pydantic import ConfigDict, Field, field_validator
 from app.api.dependencies.ai import DatabaseDep, Dispatcher
 from app.api.dependencies.database import DbSession
 from app.api.dependencies.knowledge import EmbedderDep, LlmDep
+from app.api.dependencies.realtime import EventsDep
 from app.api.dependencies.tenancy import TenantContext, require
 from app.api.routes.knowledge import CitationOut, ai_failure
 from app.api.routes.tickets import TicketNumber, TicketOut, viewer_of
@@ -27,6 +28,8 @@ from app.modules.ai.models import AnalysisStatus
 from app.modules.knowledge import recommending, retrieval
 from app.modules.knowledge.answering import AnswerStatus
 from app.modules.knowledge.models import visible_visibilities
+from app.modules.realtime import domain as realtime
+from app.modules.realtime import events as realtime_events
 from app.modules.tickets.enums import TicketCategory, TicketPriority
 from app.modules.tickets.repository import TicketRepository
 
@@ -118,6 +121,7 @@ async def request_analysis(
     tenant: Annotated[TenantContext, Depends(require(Permission.AI_REQUEST))],
     database: DatabaseDep,
     dispatcher: Dispatcher,
+    events: EventsDep,
 ) -> AnalysisOut:
     """Queue a new analysis; poll GET for the result. The row is committed before
     it is queued, so the worker always finds it."""
@@ -125,7 +129,14 @@ async def request_analysis(
         view = await service.request_analysis(
             session, tenant.organization_id, number, requested_by_id=tenant.current.user.id
         )
-    if not await dispatcher.dispatch(view.analysis.id, request_id=tenant.request_id):
+    queued = await dispatcher.dispatch(view.analysis.id, request_id=tenant.request_id)
+    # Other staff on the ticket page reload (PENDING, or FAILED when not queued).
+    await events.publish_now(
+        realtime_events.ai_analysis_changed(
+            tenant.organization_id, number, view.analysis.status.value
+        )
+    )
+    if not queued:
         raise AppError(
             503, "AI_QUEUE_UNAVAILABLE", "AI analysis is unavailable right now. Try again later."
         )
@@ -142,6 +153,7 @@ async def apply_suggestions(
     body: ApplySuggestionsRequest,
     tenant: Annotated[TenantContext, Depends(require(Permission.AI_APPLY))],
     session: DbSession,
+    events: EventsDep,
 ) -> TicketOut:
     """Copy chosen suggestions (category, affected service, priority) of the
     ticket's newest successful analysis onto the ticket. Status, assignee and
@@ -153,6 +165,7 @@ async def apply_suggestions(
         analysis_id,
         frozenset(FIELD_NAMES[name] for name in body.fields),
     )
+    events.publish(realtime.ticket_changed(view.ticket))
     return TicketOut.of(view)
 
 

@@ -31,6 +31,7 @@ import {
   TYPE_LABELS,
   VISIBILITY_LABELS,
 } from "./labels.ts";
+import { useRealtimeEvent } from "../realtime/realtimeContext.ts";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -343,6 +344,10 @@ export function KnowledgeDocumentPage() {
     (signal) => getDocument(organizationId, validId ?? "", signal),
   );
   const { state, refreshing, reload, replace } = query;
+  // A deletion by someone else reloads into "not found".
+  useRealtimeEvent(["knowledge_document.changed"], (event) => {
+    if (event.type === "resync" || event.documentId === validId) reload();
+  });
   usePollWhile(query, state.status === "loaded" && isIndexing(state.data) ? state.data.id : null);
 
   if (validId === null) return <NotFound />;

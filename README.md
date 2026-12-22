@@ -175,6 +175,10 @@ Never edit a migration that has been applied; add a new one.
   `X-Organization-Id: <organization uuid>` header. Missing or not a UUID →
   `400`; not a member of that organization (or it does not exist) → `403`.
   `SUPER_ADMIN` needs a membership too. See [docs/security.md](docs/security.md).
+- Realtime: `GET /api/v1/ws` (WebSocket). Send `{"type": "auth", "token",
+  "organizationId"}` first; the server answers `{"type": "ready"}`, then sends
+  events with ids only and `{"type": "ping"}` (answer `{"type": "pong"}`).
+  Details and close codes in [docs/security.md](docs/security.md).
 - Organization endpoints: `POST /organizations` (SUPER_ADMIN), `GET`/`PATCH
   /organization`, `GET`/`POST /organization/members`, `PATCH`/`DELETE
   /organization/members/{membershipId}`; permissions and error codes are in
@@ -240,8 +244,12 @@ Pages (React Router, real URLs, so reload, back and links work):
 - Switching organization on a ticket or knowledge page goes back to
   `/tickets` or `/knowledge`: ticket numbers and document ids belong to one
   organization.
-- Index status and AI analyses refresh by themselves while they run (every 3 s
-  for the first minute, then every 10 s).
+- Pages update live: ticket list and detail, comments, AI suggestions and the
+  knowledge pages reload when something changes elsewhere (WebSocket
+  `/api/v1/ws`, proxied by Vite; see [docs/security.md](docs/security.md#9-realtime-updates-websocket)).
+  While the socket is down, index status and AI analyses are polled instead
+  (every 3 s for the first minute, then every 10 s), and pages reload after it
+  reconnects.
 - Ticket and comment text is rendered as plain text, never as HTML.
 - AI suggestions need the worker (see Quick start step 4); see
   [docs/ai-and-rag.md](docs/ai-and-rag.md#in-the-browser).
@@ -272,7 +280,8 @@ frontend/
   src/
     app/             root component and routes
     components/      shared UI components
-    features/        auth (OIDC sign-in), organizations (selection), tickets
+    features/        auth (OIDC sign-in), organizations (selection), tickets,
+                     knowledge, realtime (WebSocket events)
     hooks/           React hooks
     lib/api/         HTTP client, response checks, paging
     services/        API calls per resource

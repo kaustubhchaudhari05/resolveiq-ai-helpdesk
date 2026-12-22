@@ -19,6 +19,7 @@ from app.modules.audit.service import AuditContext
 from app.modules.organizations.models import Membership, Organization
 from app.modules.organizations.repository import MembershipRepository
 from app.modules.organizations.service import change_member_role
+from app.modules.realtime.bus import InMemoryEventBus
 from app.modules.users.models import User
 from app.modules.users.service import sync_user
 from tests.auth_helpers import make_token, make_validator
@@ -192,6 +193,7 @@ def make_client(url: str) -> TestClient:
         token_validator=make_validator(),
         analysis_queue=RecordingQueue(),
         index_queue=RecordingQueue(),
+        event_bus=InMemoryEventBus(),
     )
     return TestClient(app)
 

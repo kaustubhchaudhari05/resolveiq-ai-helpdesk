@@ -11,6 +11,7 @@ from app.core.config import Settings, load_settings
 from app.core.security import TokenValidator
 from app.infrastructure.tasks import QueueUnavailableError
 from app.main import create_app
+from app.modules.realtime.bus import InMemoryEventBus
 from tests.auth_helpers import TEST_AUDIENCE, TEST_ISSUER, make_validator
 
 # Never connected to: unit tests use FakeDependency instead.
@@ -75,6 +76,7 @@ def make_app(
     token_validator: TokenValidator | None = None,
     analysis_queue: RecordingQueue | None = None,
     index_queue: RecordingQueue | None = None,
+    event_bus: InMemoryEventBus | None = None,
     **settings_overrides: object,
 ) -> FastAPI:
     return create_app(
@@ -84,6 +86,7 @@ def make_app(
         token_validator=token_validator or make_validator(),
         analysis_queue=analysis_queue or RecordingQueue(),
         index_queue=index_queue or RecordingQueue(),
+        event_bus=event_bus or InMemoryEventBus(),
     )
 
 
@@ -117,6 +120,7 @@ def app(settings: Settings) -> FastAPI:
         token_validator=make_validator(),
         analysis_queue=RecordingQueue(),
         index_queue=RecordingQueue(),
+        event_bus=InMemoryEventBus(),
     )
 
 

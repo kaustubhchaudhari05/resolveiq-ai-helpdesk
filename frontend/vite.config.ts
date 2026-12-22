@@ -30,7 +30,8 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: true,
       proxy: {
-        "/api": { target: apiProxyTarget, changeOrigin: true },
+        // ws: also forwards the realtime WebSocket (GET /api/v1/ws).
+        "/api": { target: apiProxyTarget, changeOrigin: true, ws: true },
       },
     },
     test: {

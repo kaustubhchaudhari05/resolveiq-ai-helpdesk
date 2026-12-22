@@ -33,6 +33,7 @@ import {
 } from "./listFilters.ts";
 import { PriorityBadge, StatusBadge } from "./TicketBadges.tsx";
 import { useWorkspace } from "./workspace.ts";
+import { useRealtimeEvent } from "../realtime/realtimeContext.ts";
 
 const ASSIGNEE_LABELS: Record<AssigneeFilter, string> = {
   me: "Assigned to me",
@@ -130,6 +131,7 @@ export function TicketListPage() {
   const { state, reload } = useApiQuery(key, (signal) =>
     listTickets(organizationId, query, signal),
   );
+  useRealtimeEvent(["ticket.changed"], reload);
 
   const update = (changes: Partial<ListFilters>) => {
     // Any change except paging starts again at page 1.

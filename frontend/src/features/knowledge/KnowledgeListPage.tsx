@@ -10,6 +10,7 @@ import { useWorkspace } from "../tickets/workspace.ts";
 import { DocumentUploadForm } from "./DocumentUploadForm.tsx";
 import { IndexStatusBadge, VisibilityBadge } from "./KnowledgeBadges.tsx";
 import { formatSize, isIndexing, TYPE_LABELS } from "./labels.ts";
+import { useRealtimeEvent } from "../realtime/realtimeContext.ts";
 
 export const PAGE_SIZE = 20;
 
@@ -74,6 +75,7 @@ export function KnowledgeListPage() {
     listDocuments(organizationId, page, PAGE_SIZE, signal),
   );
   const { state, reload } = query;
+  useRealtimeEvent(["knowledge_document.changed"], reload);
   usePollWhile(query, state.status === "loaded" ? indexingKey(state.data.items) : null);
 
   const pageCount =

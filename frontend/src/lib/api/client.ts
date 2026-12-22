@@ -19,6 +19,11 @@ export function setAccessTokenProvider(provider: AccessTokenProvider | null): vo
   accessTokenProvider = provider;
 }
 
+/** The current access token (null when signed out); also used by the realtime socket. */
+export function getAccessToken(): string | null {
+  return accessTokenProvider?.() ?? null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -106,7 +111,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
   const headers: Record<string, string> = { Accept: "application/json" };
-  const accessToken = accessTokenProvider?.() ?? null;
+  const accessToken = getAccessToken();
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (organizationId !== undefined) headers[ORGANIZATION_HEADER] = organizationId;
   const init: RequestInit = { method, headers, signal: combinedSignal, credentials: "same-origin" };

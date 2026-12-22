@@ -17,6 +17,7 @@ import { TicketRecommendationsPanel } from "./TicketRecommendationsPanel.tsx";
 import { TicketStatusActions } from "./TicketStatusActions.tsx";
 import { TicketTextEditor } from "./TicketTextEditor.tsx";
 import { useWorkspace, type Workspace } from "./workspace.ts";
+import { useRealtimeEvent } from "../realtime/realtimeContext.ts";
 
 /** Largest ticket number the backend accepts (PostgreSQL int). */
 const MAX_TICKET_NUMBER = 2_147_483_647;
@@ -198,6 +199,9 @@ export function TicketDetailPage() {
     number === null ? null : `${organizationId}/tickets/${String(number)}`,
     (signal) => getTicket(organizationId, number ?? 0, signal),
   );
+  useRealtimeEvent(["ticket.changed"], (event) => {
+    if (event.type === "resync" || event.ticketNumber === number) ticket.reload();
+  });
 
   if (number === null) return <NotFound />;
   const { state } = ticket;

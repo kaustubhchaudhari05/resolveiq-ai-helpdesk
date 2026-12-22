@@ -67,6 +67,8 @@ class TicketView:
 class CommentView:
     comment: TicketComment
     users: UserDirectory
+    # Set for a newly added comment (its ticket may have changed status too).
+    ticket: Ticket | None = None
 
 
 @dataclass(frozen=True)
@@ -419,4 +421,4 @@ async def add_comment(
     await session.flush()
     await session.refresh(comment)
     users = await UserRepository(session).directory([comment.author_id])
-    return CommentView(comment, users)
+    return CommentView(comment, users, ticket)

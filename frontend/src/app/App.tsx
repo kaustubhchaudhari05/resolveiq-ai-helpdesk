@@ -10,6 +10,7 @@ import { KnowledgeListPage } from "../features/knowledge/KnowledgeListPage.tsx";
 import { CurrentOrganization } from "../features/organizations/CurrentOrganization.tsx";
 import { OrganizationProvider } from "../features/organizations/OrganizationProvider.tsx";
 import { RequireOrganization } from "../features/organizations/RequireOrganization.tsx";
+import { RealtimeProvider } from "../features/realtime/RealtimeProvider.tsx";
 import { TicketCreatePage } from "../features/tickets/TicketCreatePage.tsx";
 import { TicketDetailPage } from "../features/tickets/TicketDetailPage.tsx";
 import { TicketListPage } from "../features/tickets/TicketListPage.tsx";
@@ -65,16 +66,18 @@ function AppRoutes() {
         <RequireOrganization>
           {(organizationId) => (
             // A new key per organization: no page keeps another organization's state.
-            <Routes key={organizationId}>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/tickets" element={<TicketListPage />} />
-              <Route path="/tickets/new" element={<TicketCreatePage />} />
-              <Route path="/tickets/:number" element={<TicketDetailPage />} />
-              <Route path="/knowledge" element={<KnowledgeListPage />} />
-              <Route path="/knowledge/:documentId" element={<KnowledgeDocumentPage />} />
-              <Route path="/ask" element={<AskPage />} />
-              <Route path="*" element={<PageNotFound />} />
-            </Routes>
+            <RealtimeProvider key={organizationId} organizationId={organizationId}>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/tickets" element={<TicketListPage />} />
+                <Route path="/tickets/new" element={<TicketCreatePage />} />
+                <Route path="/tickets/:number" element={<TicketDetailPage />} />
+                <Route path="/knowledge" element={<KnowledgeListPage />} />
+                <Route path="/knowledge/:documentId" element={<KnowledgeDocumentPage />} />
+                <Route path="/ask" element={<AskPage />} />
+                <Route path="*" element={<PageNotFound />} />
+              </Routes>
+            </RealtimeProvider>
           )}
         </RequireOrganization>
       );

@@ -144,6 +144,10 @@ POST /tickets ──► ticket + analysis (PENDING), one transaction
   retries only database/connection errors that happen before anything changed.
   Jobs are acknowledged after they run, so a crashed worker's job is delivered
   again; a job whose analysis is no longer `PENDING` does nothing.
+- **Live updates:** after each analysis or indexing job the worker publishes an
+  `ai_analysis.changed` / `knowledge_document.changed` event (ids and status
+  only) to Redis, so open pages reload (see docs/security.md, section 9). A
+  failed publish is logged and never fails or retries the job.
 - **Stale suggestions:** `ticketChanged` in the response is true when the text the
   model read (title, description or affected service) was edited by hand after
   the analysis started (a `ticket.updated` audit event with one of those keys).

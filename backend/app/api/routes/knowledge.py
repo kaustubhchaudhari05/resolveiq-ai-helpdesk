@@ -25,6 +25,7 @@ from starlette.datastructures import FormData, UploadFile
 from app.api.dependencies.ai import DatabaseDep
 from app.api.dependencies.database import DbSession
 from app.api.dependencies.knowledge import EmbedderDep, IndexDispatcherDep, LlmDep
+from app.api.dependencies.realtime import Events, EventsDep
 from app.api.dependencies.tenancy import TenantContext, require
 from app.api.schemas import ApiModel, UserOut
 from app.core.config import Settings
@@ -32,6 +33,7 @@ from app.core.errors import AppError
 from app.core.permissions import Permission
 from app.infrastructure.llm import LlmError, LlmErrorCode
 from app.modules.knowledge import answering, indexing, retrieval, service
+from app.modules.knowledge.dispatch import IndexDispatcher
 from app.modules.knowledge.extraction import (
     MAX_FILE_BYTES,
     TITLE_MAX_LENGTH,
@@ -46,6 +48,8 @@ from app.modules.knowledge.models import (
     visible_visibilities,
 )
 from app.modules.knowledge.repository import KnowledgeDocumentRepository
+from app.modules.realtime import domain as realtime
+from app.modules.realtime import events as realtime_events
 from app.modules.users.repository import UserDirectory, UserRepository
 
 router = APIRouter(tags=["knowledge"])
@@ -178,6 +182,23 @@ def _upload_fields(form: FormData) -> UploadFields:
         ) from None
 
 
+async def _queue_index(
+    dispatcher: IndexDispatcher, events: Events, document: KnowledgeDocument, request_id: str | None
+) -> bool:
+    """Queue indexing (row already committed), then tell listeners the state:
+    PENDING, or FAILED when it could not be queued."""
+    queued = await dispatcher.dispatch(document.index_job_id, request_id=request_id)
+    await events.publish_now(
+        realtime_events.knowledge_document_changed(
+            document.organization_id,
+            document.id,
+            index_status=(IndexStatus.PENDING if queued else IndexStatus.FAILED).value,
+            visible_to_everyone=document.visibility is DocumentVisibility.EVERYONE,
+        )
+    )
+    return queued
+
+
 async def _users(session: AsyncSession, *documents: KnowledgeDocument) -> UserDirectory:
     return await UserRepository(session).directory(d.uploaded_by_id for d in documents)
 
@@ -215,6 +236,7 @@ async def upload_document(
     session: DbSession,
     dispatcher: IndexDispatcherDep,
     background: BackgroundTasks,
+    events: EventsDep,
 ) -> DocumentOut:
     """Multipart upload of one .txt, .md or .pdf file (at most 10 MB). The text is
     extracted now; the original file is not kept. Visibility defaults to STAFF.
@@ -243,8 +265,9 @@ async def upload_document(
         title=fields.title or None,
         visibility=fields.visibility,
     )
-    background.add_task(dispatcher.dispatch, document.index_job_id, request_id=tenant.request_id)
-    return DocumentOut.of(document, await _users(session, document))
+    out = DocumentOut.of(document, await _users(session, document))
+    background.add_task(_queue_index, dispatcher, events, document, tenant.request_id)
+    return out
 
 
 @router.get("/knowledge/documents", response_model=DocumentPage)
@@ -291,14 +314,21 @@ async def update_document(
     body: UpdateDocumentRequest,
     tenant: Annotated[TenantContext, Depends(require(Permission.KNOWLEDGE_MANAGE))],
     session: DbSession,
+    events: EventsDep,
 ) -> DocumentOut:
-    document = await service.update_document(
+    document, previous_visibility = await service.update_document(
         session,
         tenant.audit,
         tenant.organization_id,
         document_id,
         title=body.title,
         visibility=body.visibility,
+    )
+    events.publish(
+        realtime.document_changed(
+            document,
+            was_visible_to_everyone=previous_visibility is DocumentVisibility.EVERYONE,
+        )
     )
     return DocumentOut.of(document, await _users(session, document))
 
@@ -308,8 +338,12 @@ async def delete_document(
     document_id: uuid.UUID,
     tenant: Annotated[TenantContext, Depends(require(Permission.KNOWLEDGE_MANAGE))],
     session: DbSession,
+    events: EventsDep,
 ) -> Response:
-    await service.delete_document(session, tenant.audit, tenant.organization_id, document_id)
+    document = await service.delete_document(
+        session, tenant.audit, tenant.organization_id, document_id
+    )
+    events.publish(realtime.document_changed(document, deleted=True))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -323,6 +357,7 @@ async def reindex_document(
     tenant: Annotated[TenantContext, Depends(require(Permission.KNOWLEDGE_MANAGE))],
     database: DatabaseDep,
     dispatcher: IndexDispatcherDep,
+    events: EventsDep,
 ) -> DocumentSummaryOut:
     """Chunk and embed the document again (after a failure or a change of
     embedding model); poll GET for indexStatus. 409 INDEX_IN_PROGRESS while a
@@ -331,8 +366,7 @@ async def reindex_document(
     async with database.session() as session:
         document = await indexing.request_index(session, tenant.organization_id, document_id)
         out = DocumentSummaryOut.of(document, await _users(session, document))
-        job_id = document.index_job_id
-    if not await dispatcher.dispatch(job_id, request_id=tenant.request_id):
+    if not await _queue_index(dispatcher, events, document, tenant.request_id):
         raise AppError(
             503, "AI_QUEUE_UNAVAILABLE", "Indexing is unavailable right now. Try again later."
         )

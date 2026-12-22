@@ -48,6 +48,16 @@ async def test_valid_token_gives_principal() -> None:
     assert not principal.is_super_admin
 
 
+async def test_principal_carries_the_expiry() -> None:
+    expires = int(time.time()) + 120
+
+    principal = await make_validator().validate(make_token(exp=expires))
+
+    assert principal.expires_at is not None
+    assert principal.expires_at.timestamp() == expires
+    assert principal.expires_at.tzinfo is not None
+
+
 async def test_super_admin_role_comes_from_realm_roles() -> None:
     token = make_token(realm_access={"roles": ["SUPER_ADMIN"]})
 

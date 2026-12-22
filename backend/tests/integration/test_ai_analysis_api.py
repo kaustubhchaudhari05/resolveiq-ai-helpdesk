@@ -22,6 +22,8 @@ from app.infrastructure.tasks.celery_app import (
 from app.jobs import create_worker_app
 from app.modules.ai.analysis import INSTRUCTIONS
 from app.modules.ai.models import AnalysisStatus
+from app.modules.realtime.bus import InMemoryEventBus
+from app.modules.realtime.events import EventType
 from tests.conftest import make_settings
 from tests.integration.ai_helpers import (
     ANSWER,
@@ -224,7 +226,10 @@ def test_celery_task_runs_the_job_with_the_fake_answer(
     api: Api, migrated_database_url: str
 ) -> None:
     number = create(api)
-    worker = create_worker_app(make_settings(database_url=migrated_database_url))
+    bus = InMemoryEventBus()
+    worker = create_worker_app(
+        make_settings(database_url=migrated_database_url), new_bus=lambda: bus
+    )
 
     worker.tasks[ANALYZE_TICKET_TASK].apply(args=[str(last_job(api))]).get()
 
@@ -232,6 +237,11 @@ def test_celery_task_runs_the_job_with_the_fake_answer(
     assert body["status"] == "SUCCEEDED"
     assert body["summary"] == f"[fake] {NEW_TICKET['title']}"
     assert body["model"] == "fake-scripted"
+
+    [event] = bus.published
+    assert event.type is EventType.AI_ANALYSIS_CHANGED
+    assert event.payload == {"ticketNumber": number, "status": "SUCCEEDED"}
+    assert event.audience.staff and not event.audience.everyone
 
 
 # --- requesting a new analysis -----------------------------------------------------
@@ -249,6 +259,9 @@ def test_staff_request_a_new_analysis(api: Api, migrated_database_url: str) -> N
     assert body["requestedBy"]["username"] == "sam"
     assert api.queue.jobs[-1][0] == uuid.UUID(body["id"])
     assert analysis(api, number)["id"] == body["id"]
+    event = api.events.published[-1]
+    assert event.type is EventType.AI_ANALYSIS_CHANGED
+    assert event.payload == {"ticketNumber": number, "status": "PENDING"}
 
 
 def test_one_analysis_at_a_time(api: Api) -> None:

@@ -12,13 +12,23 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.dependencies.tenancy import ORGANIZATION_HEADER
 from app.api.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
-from app.api.routes import ai, audit, health, knowledge, me, organizations, tickets
+from app.api.routes import (
+    ai,
+    audit,
+    health,
+    knowledge,
+    me,
+    organizations,
+    realtime,
+    tickets,
+)
 from app.core.config import Settings, load_settings
 from app.core.errors import register_error_handlers
 from app.core.health import Dependency
 from app.core.logging import configure_logging
 from app.core.security import TokenValidator
 from app.infrastructure.database import Database
+from app.infrastructure.events import RedisEventBus
 from app.infrastructure.keycloak import JwksClient
 from app.infrastructure.llm import (
     EmbeddingClient,
@@ -36,6 +46,8 @@ from app.infrastructure.tasks.celery_app import (
 from app.modules.ai.queue import AnalysisQueue
 from app.modules.knowledge import answering, recommending
 from app.modules.knowledge.queue import IndexQueue
+from app.modules.realtime.bus import EventBus
+from app.modules.realtime.hub import ConnectionHub
 
 API_PREFIX = "/api/v1"
 
@@ -52,10 +64,11 @@ def create_app(
     index_queue: IndexQueue | None = None,
     embedder: EmbeddingClient | None = None,
     llm: LlmClient | None = None,
+    event_bus: EventBus | None = None,
 ) -> FastAPI:
     """Build the app. `database`, `redis`, `token_validator`, `analysis_queue`,
-    `index_queue`, `embedder` and `llm` default to real clients created from
-    settings; tests pass fakes. Resources are opened at startup and closed at
+    `index_queue`, `embedder`, `llm` and `event_bus` default to real clients
+    created from settings; tests pass fakes. Resources are opened at startup and closed at
     shutdown."""
     settings = settings or load_settings()
 
@@ -74,6 +87,11 @@ def create_app(
         # Answers knowledge questions and recommends ticket resolutions (ticket
         # analysis runs in the worker).
         app.state.llm = llm or _create_llm(settings)
+        # Realtime: events from this process and the worker reach this
+        # process's WebSocket connections through the bus.
+        app.state.hub = ConnectionHub()
+        app.state.events = event_bus or RedisEventBus(settings.redis_url.get_secret_value())
+        await app.state.events.start(app.state.hub.dispatch)
         jwks_client = None
         if token_validator is None:
             jwks_client = JwksClient(settings.jwks_url)
@@ -91,6 +109,7 @@ def create_app(
             app.state.index_queue.close()
             await app.state.embedder.aclose()
             await app.state.llm.aclose()
+            await app.state.events.close()
             if jwks_client is not None:
                 await jwks_client.aclose()
 
@@ -112,6 +131,7 @@ def create_app(
     app.include_router(audit.router, prefix=API_PREFIX)
     app.include_router(ai.router, prefix=API_PREFIX)
     app.include_router(knowledge.router, prefix=API_PREFIX)
+    app.include_router(realtime.router, prefix=API_PREFIX)
 
     # Middleware added last runs first: RequestContextMiddleware is outermost.
     app.add_middleware(

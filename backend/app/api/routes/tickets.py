@@ -10,12 +10,14 @@ from pydantic import ConfigDict, Field, model_validator
 
 from app.api.dependencies.ai import Dispatcher
 from app.api.dependencies.database import DbSession
+from app.api.dependencies.realtime import EventsDep
 from app.api.dependencies.tenancy import Tenant, TenantContext, require
 from app.api.schemas import ApiModel, UserOut
 from app.core.errors import AppError
 from app.core.permissions import Permission
 from app.modules.ai import service as ai_service
 from app.modules.audit.models import AuditAction, AuditEvent
+from app.modules.realtime import domain as realtime
 from app.modules.tickets import service
 from app.modules.tickets.enums import TicketCategory, TicketPriority, TicketStatus
 from app.modules.tickets.models import (
@@ -217,6 +219,7 @@ async def create_ticket(
     session: DbSession,
     dispatcher: Dispatcher,
     background: BackgroundTasks,
+    events: EventsDep,
 ) -> TicketOut:
     """The caller becomes the requester. Only staff may set `priority`.
 
@@ -235,6 +238,10 @@ async def create_ticket(
     analysis = ai_service.create_pending(session, view.ticket, requested_by_id=None)
     await session.flush()
     background.add_task(dispatcher.dispatch, analysis.id, request_id=tenant.request_id)
+    # After the dispatch task: a failed queueing is already stored when clients reload.
+    events.publish(
+        realtime.ticket_changed(view.ticket), realtime.analysis_changed(view.ticket, analysis)
+    )
     return TicketOut.of(view)
 
 
@@ -301,11 +308,16 @@ async def get_ticket(number: TicketNumber, tenant: Tenant, session: DbSession) -
 
 @router.patch("/tickets/{number}", response_model=TicketOut)
 async def update_ticket(
-    number: TicketNumber, body: UpdateTicketRequest, tenant: Tenant, session: DbSession
+    number: TicketNumber,
+    body: UpdateTicketRequest,
+    tenant: Tenant,
+    session: DbSession,
+    events: EventsDep,
 ) -> TicketOut:
     """Fields, assignee and status in one change. Staff edit everything; the
     requester may edit title/description while OPEN and make requester moves."""
     view = await service.update_ticket(session, viewer_of(tenant), number, body.changes())
+    events.publish(realtime.ticket_changed(view.ticket))
     return TicketOut.of(view)
 
 
@@ -329,11 +341,19 @@ async def list_comments(
     "/tickets/{number}/comments", response_model=CommentOut, status_code=status.HTTP_201_CREATED
 )
 async def add_comment(
-    number: TicketNumber, body: CreateCommentRequest, tenant: Tenant, session: DbSession
+    number: TicketNumber,
+    body: CreateCommentRequest,
+    tenant: Tenant,
+    session: DbSession,
+    events: EventsDep,
 ) -> CommentOut:
+    """A ticket.commented event tells clients to reload the comments and the
+    ticket (a requester's reply can move it back to work)."""
     view = await service.add_comment(
         session, viewer_of(tenant), number, body=body.body, is_internal=body.is_internal
     )
+    if view.ticket is not None:
+        events.publish(realtime.ticket_commented(view.ticket, is_internal=body.is_internal))
     return CommentOut.of(view)
 
 
